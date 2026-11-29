@@ -14,10 +14,10 @@ Meridian-X의 실제 운영 시나리오별 명령어 실행 가이드입니다.
 
 ```bash
 # 변경 사항 사전 점검 (강력 권장)
-uv run meridian pipeline --dry-run
+mise run pipeline:dry
 
 # 파이프라인 전체 실행 (stop → filter → label → sync → tidy → classify → 갱신 → report)
-uv run meridian pipeline
+mise run pipeline
 
 # Jellyfin 라이브러리 갱신을 생략할 경우
 uv run meridian pipeline --no-refresh
@@ -33,7 +33,7 @@ uv run meridian pipeline --lookup-jav
 ### 정기 RSS 수집 (`transmission`)
 ```bash
 # 활성 소스(OneJAV, Sukebei, XXXClub) RSS 수집 및 글로벌 취향 스코어링 정렬
-uv run meridian transmission
+mise run transmission
 
 # 변경 없이 스코어링·선별 결과 미리보기
 uv run meridian transmission --dry-run
@@ -49,7 +49,7 @@ uv run meridian transmission --max-downloads 50
 ### 즐겨찾기 수집 (`favorite`)
 ```bash
 # onejav 즐겨찾기 페이지(등록 배우/tag 신작)만 수집 — RSS 수집과 분리된 수동 실행
-uv run meridian favorite
+mise run favorite
 uv run meridian favorite --dry-run   # 미리보기
 ```
 
@@ -71,21 +71,21 @@ uv run meridian search "Dakota Doll" --auto --delay 3
 
 ```bash
 # 기존 토렌트 광고 파일 일괄 제외
-uv run meridian filter
+mise run filter
 
 # 기존 토렌트 메이커/배우 labels 자동 설정
-uv run meridian label
+mise run label
 
 # Transmission labels → Jellyfin Tags 동기화
-uv run meridian sync
+mise run sync
 
 # 원격 정리 (정크삭제 → Flatten → 파일명정리)
-uv run meridian tidy
+mise run tidy
 
 # 원격 분류 (SSH 하이브리드 분류)
 uv run meridian classify --dry-run
-uv run meridian classify
+mise run classify
 
 # 시스템 디스크 사용량 및 토렌트 상태 요약 리포트
-uv run meridian report
+mise run report
 ```

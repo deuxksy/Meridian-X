@@ -12,8 +12,8 @@ type: how-to
 cp config/settings.json.example config/settings.json
 
 # 또는 sops로 암호화된 설정 복원
-sops --decrypt --input-type binary --output-type binary config/settings.json.sops > config/settings.json
+mise run sops:decrypt
 
 # settings.json 편집 후 암호화 추적본 갱신
-sops --encrypt --input-type binary --output-type binary config/settings.json > config/settings.json.sops
+mise run sops:encrypt
 ```
