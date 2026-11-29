@@ -1,6 +1,46 @@
 [hooks]
 enter = "git pull --ff-only"
 
+[tasks.pipeline]
+description = "전체 파이프라인 실행 (stop → filter → label → sync → tidy → classify → refresh → report)"
+run = "uv run meridian pipeline"
+
+[tasks.transmission]
+description = "전 소스 RSS 수집 및 Transmission RPC 전송"
+run = "uv run meridian transmission"
+
+[tasks.favorite]
+description = "즐겨찾기(token URL) 수동 수집"
+run = "uv run meridian favorite"
+
+[tasks.search]
+description = "키워드 검색 및 선별/자동 다운로드"
+run = "uv run meridian search"
+
+[tasks.filter]
+description = "기존 토렌트 광고/정크 파일 제외"
+run = "uv run meridian filter"
+
+[tasks.label]
+description = "기존 토렌트 메이커 코드/배우 라벨 설정"
+run = "uv run meridian label"
+
+[tasks.sync]
+description = "Transmission 라벨 → Jellyfin 태그 동기화"
+run = "uv run meridian sync"
+
+[tasks.tidy]
+description = "원격 정크 삭제, 폴더 Flatten, 파일명 정리"
+run = "uv run meridian tidy"
+
+[tasks.classify]
+description = "원격 미디어 파일 분류 (메타데이터 조회 포함)"
+run = "uv run meridian classify"
+
+[tasks.report]
+description = "디스크 용량, 잔존율 스냅샷 및 토렌트 상태 리포트"
+run = "uv run meridian report"
+
 [tasks.actor]
 description = "즐겨찾기 배우 및 별칭 관리 (meridian.db)"
 run = "uv run meridian actor"
@@ -8,4 +48,3 @@ run = "uv run meridian actor"
 [tasks.studio]
 description = "등록 스튜디오/라벨 및 별칭 관리 (meridian.db)"
 run = "uv run meridian studio"
-
