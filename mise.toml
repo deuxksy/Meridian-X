@@ -8,6 +8,10 @@ enter = "git pull --ff-only"
 description = "전체 파이프라인 실행 (stop → filter → label → sync → tidy → classify → refresh → report)"
 run = "uv run meridian pipeline"
 
+[tasks."pipeline:dry"]
+description = "전체 파이프라인 미리보기 (--dry-run)"
+run = "uv run meridian pipeline --dry-run"
+
 [tasks.transmission]
 description = "전 소스 RSS 수집 및 Transmission RPC 전송"
 run = "uv run meridian transmission"
@@ -40,6 +44,10 @@ run = "uv run meridian tidy"
 description = "원격 미디어 파일 분류 (메타데이터 조회 포함)"
 run = "uv run meridian classify"
 
+[tasks."classify:dry"]
+description = "원격 미디어 파일 분류 미리보기 (--dry-run)"
+run = "uv run meridian classify --dry-run"
+
 [tasks.report]
 description = "디스크 용량, 잔존율 스냅샷 및 토렌트 상태 리포트"
 run = "uv run meridian report"
@@ -51,6 +59,10 @@ run = "uv run meridian actor"
 [tasks.studio]
 description = "등록 스튜디오/라벨 및 별칭 관리 (meridian.db)"
 run = "uv run meridian studio"
+
+[tasks.setup]
+description = "Python 가상환경 및 의존성 동기화 (uv sync)"
+run = "uv sync"
 
 [tasks.test]
 description = "전체 단위 테스트 실행 (pytest)"
