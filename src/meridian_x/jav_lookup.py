@@ -67,17 +67,27 @@ def _lookup_jav321_via_ssh(code: str, ssh_alias: str = "lt", timeout: int = 15) 
     if not match:
         return result
     prefix, number = match.groups()
-    url = f"https://www.jav321.com/video/{prefix}{number.zfill(5)}"
-    html = fetch_remote_curl(url, ssh_alias=ssh_alias, timeout=timeout)
-    soup = BeautifulSoup(html or "", "html.parser")
-    for label in soup.select(".col-md-9 > b"):
-        if label.get_text(strip=True) != "品番":
-            continue
-        page_code = str(label.next_sibling).strip().lstrip(":：").strip()
-        if page_code.upper() == code.upper():
-            details = label.parent
+    slugs = [f"{prefix}{number.zfill(5)}"]
+    if not prefix[0].isdigit():
+        slugs.append(f"1{prefix}{number.zfill(5)}")
+
+    soup = None
+    details = None
+    for slug in slugs:
+        url = f"https://www.jav321.com/video/{slug}"
+        html = fetch_remote_curl(url, ssh_alias=ssh_alias, timeout=timeout)
+        candidate_soup = BeautifulSoup(html or "", "html.parser")
+        for label in candidate_soup.select(".col-md-9 > b"):
+            if label.get_text(strip=True) != "品番":
+                continue
+            page_code = str(label.next_sibling).strip().lstrip(":：").strip()
+            if page_code.upper() == code.upper():
+                soup = candidate_soup
+                details = label.parent
+                break
+        if details is not None:
             break
-    else:
+    if details is None or soup is None:
         return result
 
     cast = details.find("b", string="出演者")

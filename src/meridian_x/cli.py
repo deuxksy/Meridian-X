@@ -275,7 +275,8 @@ Examples:
     parser.add_argument(
         "--lookup-jav",
         action="store_true",
-        help="JPN 폴더 내 파일 JAV 웹 조회를 통한 배우 폴더 2차 분류"
+        default=True,
+        help="JPN 폴더 내 파일 JAV 웹 조회를 통한 배우 폴더 2차 분류 (기본 활성화)"
     )
 
     parser.add_argument(

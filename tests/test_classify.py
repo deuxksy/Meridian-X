@@ -448,6 +448,57 @@ def test_list_folders_script_skips_zero_byte_when_min_size_zero(tmp_path):
     assert res.stdout.splitlines() == ["nonempty"]
 
 
+def test_run_reclassifies_jpn_registered_actors_only(monkeypatch):
+    """기본 classify.run()이 JPN/ 내 등록 배우만 Actors/로 이동하고 미등록 배우는 JPN/에 유지한다."""
+    import meridian_x.classify as classify_mod
+
+    config = {
+        "remote": {"host": "nas.host", "user": "media", "path": "/data"},
+        "classify": {
+            "video_extensions": [".mp4"],
+            "artists": {"JPN": ["Rena Miyashita", "Remu Suzumori"]},
+            "artist_aliases": {"Rena Miyashita": ["宮下玲奈"]},
+            "studios": {"JPN": {}},
+        },
+    }
+
+    monkeypatch.setattr(classify_mod, "load_config", lambda: config)
+    monkeypatch.setattr(classify_mod, "_list_files", lambda *a, **kw: [])
+    monkeypatch.setattr(classify_mod, "_list_folders", lambda *a, **kw: [])
+
+    def mock_ssh(remote, cmd):
+        if 'find "/data/JPN"' in cmd:
+            return True, "ABF-391.mp4\nMIDA-670.mp4\nSTART-625.mp4\n"
+        return True, "MOVED"
+
+    monkeypatch.setattr(classify_mod, "_ssh", mock_ssh)
+
+    def mock_get_jav_meta(code, cfg):
+        return {
+            "ABF-391": {"actresses": ["Remu Suzumori"], "makers": []},
+            "MIDA-670": {"actresses": ["宮下玲奈"], "makers": ["ムーディーズ"]},
+            "START-625": {"actresses": ["七瀬温"], "makers": ["SOD"]},
+        }.get(code, {})
+
+    monkeypatch.setattr(classify_mod, "get_jav_metadata", mock_get_jav_meta)
+
+    moved = []
+
+    def mock_move_file(remote, filename, dest_folder, dry_run, src_subdir=None):
+        moved.append((src_subdir, filename, dest_folder, dry_run))
+        return "moved"
+
+    monkeypatch.setattr(classify_mod, "_move_file", mock_move_file)
+
+    classify_mod.run(dry_run=True, refresh=False)
+
+    assert moved == [
+        ("JPN", "ABF-391.mp4", "Actors/Remu Suzumori", True),
+        ("JPN", "MIDA-670.mp4", "Actors/Rena Miyashita", True),
+    ]
+
+
+
 
 
 

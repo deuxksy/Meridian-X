@@ -350,19 +350,26 @@ def classify_by_actress_lookup(filename: str, config: dict, actresses: list[str]
 
 
 
-def _move_file(remote: dict, filename: str, dest_folder: str, dry_run: bool) -> str:
+def _move_file(
+    remote: dict,
+    filename: str,
+    dest_folder: str,
+    dry_run: bool,
+    src_subdir: str | None = None,
+) -> str:
     """
     SSH로 파일 이동 (bash -c 방식으로 쉘 인젝션 방지).
     Returns: 'moved' | 'skip_dup' | 'error'.
     중복 시 원본 삭제 (classify 일관성 유지).
     """
     path = remote["path"]
-    src = f"{path}/{filename}"
+    src = f"{path}/{src_subdir}/{filename}" if src_subdir else f"{path}/{filename}"
+    display_src = f"{src_subdir}/{filename}" if src_subdir else filename
     dest_dir = f"{path}/{dest_folder}"
     dest = f"{dest_dir}/{filename}"
 
     if dry_run:
-        logger.info(f"  [Dry-run] {filename} -> {dest_folder}/")
+        logger.info(f"  [Dry-run] {display_src} -> {dest_folder}/")
         return "moved"
 
     # 스크립트 템플릿: 데이터는 "$1", "$2", "$3"로 참조
@@ -392,12 +399,12 @@ fi
 
     ok, output = _ssh(remote, full_cmd)
     if not ok or "FAIL" in output:
-        logger.error(f"  [이동 실패] {filename}: {output[:200]}")
+        logger.error(f"  [이동 실패] {display_src}: {output[:200]}")
         return "error"
     if "SKIP_DUP" in output:
-        logger.info(f"  [중복 스킵] {filename} (이미 {dest_folder}에 존재, 원본 삭제)")
+        logger.info(f"  [중복 스킵] {display_src} (이미 {dest_folder}에 존재, 원본 삭제)")
         return "skip_dup"
-    logger.info(f"  [분류] {filename} -> {dest_folder}/")
+    logger.info(f"  [분류] {display_src} -> {dest_folder}/")
     return "moved"
 
 
@@ -453,7 +460,7 @@ def run(
     dry_run: bool = False,
     refresh: bool = True,
     simulation_files: list[str] | None = None,
-    lookup_jav: bool = False,
+    lookup_jav: bool = True,
     no_lookup: bool = False,
 ) -> None:
     """원격 파일 분류 메인 실행. tidy 실행 후 호출 권장."""
@@ -511,45 +518,22 @@ def run(
             fsummary = ", ".join(f"folder:{k}: {v}" for k, v in sorted(folder_counts.items()))
             logger.info(f"폴더 분류: {fsummary}")
 
-    # JAV Web Lookup (lookup_jav=True 일 때 JPN 폴더 내 파일 2차 분류)
-    if lookup_jav:
+    # JAV Web Lookup (lookup_jav=True 일 때 JPN 폴더 내 파일 2차 분류 — 등록된 배우/스튜디오만 이동)
+    if lookup_jav and not no_lookup:
         logger.info("=== JAV Web Lookup Classification ===")
         remote_path = remote["path"]
-        cmd = f'find "{remote_path}/JPN" -maxdepth 1 -type f -printf "%f\\n" | sort'
+        ext_pattern = " -o ".join(f'-iname "*{ext}"' for ext in video_extensions)
+        cmd = f'find "{remote_path}/JPN" -maxdepth 1 -type f \\( {ext_pattern} \\) -printf "%f\\n" | sort'
         ok, output = _ssh(remote, cmd)
         if ok and output:
             jpn_files = [f for f in output.splitlines() if f]
             logger.info(f"JPN 폴더 검사 파일: {len(jpn_files)}개")
             for filename in jpn_files:
-                code = extract_jav_code(filename)
-                if not code:
-                    continue
-                meta = get_jav_metadata(code, config)
-                actresses = meta.get("actresses", [])
-                makers = meta.get("makers", [])
-                if actresses:
-                    logger.debug(f"  [JAV Lookup] {code} -> 배우: {', '.join(actresses)}")
-                elif makers:
-                    logger.debug(f"  [JAV Lookup] {code} -> 메이커: {', '.join(makers)}")
-
-                dest = classify_by_actress_lookup(filename, config, actresses)
-                if not dest:
-                    if actresses:
-                        dest = f"Actors/{actresses[0]}"
-                    elif makers:
-                        dest = makers[0]
-
+                dest = classify_filename_with_metadata(filename, config, use_metadata=True)
                 if dest and dest != "JPN":
-                    if dry_run:
-                        logger.info(f"  [Dry-run JAV lookup] JPN/{filename} -> {dest}/")
-                    else:
-                        move_cmd = f'mkdir -p "{remote_path}/{dest}" && mv "{remote_path}/JPN/{filename}" "{remote_path}/{dest}/"'
-                        m_ok, m_out = _ssh(remote, move_cmd)
-                        if m_ok:
-                            logger.info(f"  [JAV Lookup 분류 성공] JPN/{filename} -> {dest}/")
-                            counts[dest] = counts.get(dest, 0) + 1
-                        else:
-                            logger.error(f"  [JAV Lookup 이동 실패] {filename}: {m_out[:200]}")
+                    result = _move_file(remote, filename, dest, dry_run, src_subdir="JPN")
+                    if result == "moved":
+                        counts[dest] = counts.get(dest, 0) + 1
 
 
 
