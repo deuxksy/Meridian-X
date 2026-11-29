@@ -30,7 +30,7 @@ Meridian-X의 설정 파일 구조, 필수/선택 키 및 보안 관리(SOPS 암
 | `proxy` | 선택 | 사이트 접속 우회 HTTP 프록시 URL (gluetun). 설정 시 소스 fetch가 `proxy → lt SSH → 직접` 순서로 시도된다 |
 | `flaresolverr` | 선택 | Cloudflare JS challenge 우회용 FlareSolverr (`url`: `.../v1` endpoint, `proxy`: FlareSolverr 컨테이너 기준 egress 프록시). OneJAV 전용 |
 | `stashdb` | 선택 | 서양 미디어 메타데이터 조회용 StashDB GraphQL API (`api_key`) |
-| `classify` | 필수 | 미디어 자동 분류 규칙 (`artists`, `artist_aliases`, `studios`, `delete_keywords`, `delete_extensions`, `clean_prefixes`) |
+| `classify` | 필수 | 미디어 자동 분류 정적 규칙 (`video_extensions`, `delete_keywords`, `delete_extensions`, `clean_prefixes`). 배우·별칭·스튜디오는 `data/meridian.db`에서 관리 |
 | `genres` | 선택 | 장르별 키워드 및 접두사 매핑 규칙 |
 
 ---

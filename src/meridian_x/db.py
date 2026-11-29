@@ -287,9 +287,11 @@ class MeridianDB:
             return res
 
     @staticmethod
-    def _clean_aliases(aliases: Iterable[str] | None) -> list[str]:
+    def _clean_aliases(aliases: Iterable[str] | str | None) -> list[str]:
         if not aliases:
             return []
+        if isinstance(aliases, str):
+            aliases = [aliases]
         cleaned: list[str] = []
         for item in aliases:
             if not isinstance(item, str):
@@ -383,8 +385,8 @@ class MeridianDB:
             raise ValueError("Actor name must not be empty")
         existing = self.get_actress(clean_name)
         if existing:
-            target_region = (region or existing["region"]).upper()
-            merged_aliases = self._clean_aliases([*existing.get("aliases", []), *(aliases or [])])
+            target_region = region.strip().upper() if region and region.strip() else existing["region"].upper()
+            merged_aliases = self._clean_aliases([*existing.get("aliases", []), *self._clean_aliases(aliases)])
             profile = {
                 **existing,
                 "name": existing["name"],

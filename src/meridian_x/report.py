@@ -228,7 +228,7 @@ def run() -> None:
     disk_status(remote)
 
     logger.info("[Retention] 이력 대비 실제 잔존율")
-    retention_status(remote, config, MeridianDB())
+    retention_status(remote, config, MeridianDB(db_path=config.get("db_path")))
 
     logger.info("[Transmission] 토렌트 상태")
     if not tx_config.get("rpc_url"):

@@ -128,3 +128,26 @@ def test_retention_status(tmp_path, caplog):
     stats = db.get_retention_stats()
     assert stats["actor"]["MINAMO"] == 1
     assert stats["studio"]["FC2"] == 1
+
+
+def test_report_run_uses_configured_db_path(tmp_path):
+    from meridian_x.db import MeridianDB
+
+    custom_db = tmp_path / "custom.db"
+    db = MeridianDB(custom_db)
+    db.add_favorite_actor("MINAMO", region="JPN")
+    db.add_download_history(["onejav:SONE001"])
+
+    cfg = {
+        "db_path": str(custom_db),
+        "remote": {"host": "nas.local", "user": "media", "path": "/data"},
+        "transmission": {},
+        "classify": {},
+    }
+    with patch("meridian_x.report.load_config", return_value=cfg), \
+         patch("meridian_x.report.disk_status"), \
+         patch("meridian_x.report._ssh", return_value=(True, "Actors/MINAMO/SONE-001.mp4\n")):
+        report.run()
+
+    assert MeridianDB(custom_db).get_retention_stats()["actor"] == {"MINAMO": 1}
+

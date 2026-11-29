@@ -145,11 +145,20 @@ def test_japanese_artists_classification(seeded_db_config):
 
 
 def test_settings_example_excludes_db_managed_keys():
+    from pathlib import Path
+
     config = load_config("config/settings.json.example")
     classify = config.get("classify", {})
     assert "artists" not in classify
     assert "artist_aliases" not in classify
     assert "studios" not in classify
+
+    doc_text = Path("docs/okf/reference/configuration.md").read_text(encoding="utf-8")
+    for line in doc_text.splitlines():
+        if line.startswith("| `classify` |"):
+            assert "`artists`" not in line
+            assert "`artist_aliases`" not in line
+            assert "`studios`" not in line
 
 def test_classify_by_actress_lookup():
     config = {

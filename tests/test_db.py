@@ -249,4 +249,15 @@ def test_migrate_classify_config_idempotent(tmp_path):
     assert db.get_studios("WEST") == {"Vixen": ["vixen", "tushy"]}
 
 
+def test_clean_aliases_bare_string_and_whitespace_region(tmp_path):
+    db = MeridianDB(tmp_path / "meridian.db")
+    rec = db.add_favorite_actor("Kanna Seto", region="JPN", aliases="瀬戸環奈")  # type: ignore[arg-type]
+    assert rec["aliases"] == ["瀬戸環奈"]
+
+    updated = db.add_favorite_actor("Kanna Seto", region="   ", aliases=["せとかんな"])
+    assert updated["region"] == "JPN"
+    assert updated["aliases"] == ["瀬戸環奈", "せとかんな"]
+
+
+
 
