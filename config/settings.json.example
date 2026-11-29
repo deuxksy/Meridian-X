@@ -48,8 +48,17 @@
     "timeout": 30,
     "stop_after_download": true,
     "filters": {
-      "exclude_extensions": [".html", ".url", ".txt", ".nfo"],
-      "exclude_keywords": ["sample", "trailer", "preview"],
+      "exclude_extensions": [
+        ".html",
+        ".url",
+        ".txt",
+        ".nfo"
+      ],
+      "exclude_keywords": [
+        "sample",
+        "trailer",
+        "preview"
+      ],
       "min_file_size_mb": 100
     }
   },
@@ -72,17 +81,21 @@
     "api_key": null
   },
   "classify": {
-    "artists": {
-      "WEST": [],
-      "JPN": []
-    },
-    "studios": {
-      "WEST": {},
-      "JPN": {}
-    },
-    "delete_keywords": ["sample", "trailer", "preview"],
-    "delete_extensions": [".txt", ".url", ".nfo"],
-    "video_extensions": [".mp4", ".mkv", ".avi"],
+    "delete_keywords": [
+      "sample",
+      "trailer",
+      "preview"
+    ],
+    "delete_extensions": [
+      ".txt",
+      ".url",
+      ".nfo"
+    ],
+    "video_extensions": [
+      ".mp4",
+      ".mkv",
+      ".avi"
+    ],
     "clean_prefixes": [
       "hhd800.com@",
       "4k688.com@",

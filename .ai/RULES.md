@@ -38,7 +38,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 - `config/settings.json.sops`: sops+age 암호화 추적본.
 - `~/.config/meridian-x/credentials.json`: 선택 사용자 인증 override (XDG). `load_config()`가 deep merge로 우선 적용한다.
 - `.env`: 선택 환경변수. gitignored. API key/토큰 평문 커밋 금지.
-- `data/meridian.db`: SQLite 저장소. `download_history`, `jav_metadata`, `west_metadata`, `actresses`, `retention_stats` 테이블 사용.
+- `data/meridian.db`: SQLite 저장소. `download_history`, `jav_metadata`, `west_metadata`, `actresses` (`is_favorite` 즐겨찾기·`aliases` 별칭 포함), `studios` (등록 스튜디오/라벨·`aliases`), `retention_stats` 테이블 사용. 선호 배우·별칭·스튜디오는 `settings.json`이 아닌 `meridian.db`가 단일 원본이며 `meridian actor` / `meridian studio` CLI로 관리한다.
 - 메타데이터 조회는 `db_path`가 없으면 `data/jav_metadata_cache.db`와 `data/stashdb_metadata_cache.db`를 사용한다. 캐시 경로 설정에 따라 경로가 달라질 수 있다.
 
 ## Key Patterns
@@ -47,7 +47,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 - **History 관리**: `MeridianDB`가 `{source}:{id}` 형식으로 중복 수집을 방지한다.
 - **Transmission RPC**: `TransmissionClient`가 add/filter/label/stop-after-download 흐름을 관리한다.
 - **Pipeline 순서**: `stop → filter → label → sync → tidy → classify → Jellyfin refresh → report`.
-- **tidy → classify 순서 유지**: tidy가 루트 단일·다중 영상 폴더와 `FC2/` 내 미지정 하위 폴더를 평탄화 및 광고 접두사 정리한 뒤, classify가 배우/스튜디오/장르/JPN/FC2/West로 분류한다(유효 영상 없는 빈·소용량 폴더는 이동 제외). 배우 폴더명은 영문(`First Last`)을 표준으로 하고 한자·가나 표기는 `classify.artist_aliases`로 매핑한다.
+- **tidy → classify 순서 유지**: tidy가 루트 단일·다중 영상 폴더와 `FC2/` 내 미지정 하위 폴더를 평탄화 및 광고 접두사 정리한 뒤, classify가 배우/스튜디오/장르/JPN/FC2/West로 분류한다(유효 영상 없는 빈·소용량 폴더는 이동 제외). 배우 폴더명은 영문(`First Last`)을 표준으로 하고 선호 배우·한자/가나 별칭(`actresses.is_favorite`, `aliases`) 및 스튜디오(`studios`)는 `data/meridian.db`에서 조회한다.
 - **JAV 메타데이터**: JavBus/Jav321 → OneJAV 순서로 필드 단위 병합 후 DB 캐시 (FC2 제외).
 - **West 메타데이터**: StashDB GraphQL API 조회 후 배우/스튜디오/태그를 Jellyfin 및 분류에 사용.
 - **화질 필터링 & 취향 스코어링**: 모든 미디어 소스는 `is_fhd_or_higher()` 및 `deduplicate_releases()`로 FHD(1080p) 및 `WRB`/`XC`를 선별한 뒤, `run_transmission()`에서 전 소스 후보를 `score_taste()`(`retention_stats` 잔존 스냅샷 + 캐시 메타데이터 + 등록 배우/스튜디오/프리픽스)로 글로벌 정렬하고 `collection.scoring.min_score` 미만은 스킵한다. 단, `meridian favorite`는 필터·스코어링 없이 무조건 수집한다.

@@ -1,5 +1,7 @@
 from unittest.mock import patch
 
+import pytest
+
 from meridian_x.classify import (
     _normalize_name,
     classify_by_actress_lookup,
@@ -43,56 +45,84 @@ def test_classify_folder_with_normalized_artist():
     assert classify_folder("dakota.doll.collection", config) == "Actors/Dakota Doll"
     assert classify_folder("vixen.studio.pack", config) == "Vixen"
 
-def test_dakota_doll_in_settings():
-    config = load_config("config/settings.json")
-    assert "Dakota Doll" in get_artist_folders(config)
+@pytest.fixture
+def seeded_db_config(tmp_path):
+    from meridian_x.db import MeridianDB
+
+    db_file = tmp_path / "meridian.db"
+    db = MeridianDB(db_file)
+    db.migrate_classify_config({
+        "artists": {
+            "WEST": ["Dakota Doll", "Kubera Fortuna"],
+            "JPN": [
+                "MINAMO", "Rena Miyashita", "Rima Arai", "Umi Yatsugake",
+                "Hazuki Sano", "Iroha Hakata", "Niko Kawagoe", "Yuna Hinata",
+                "Nia Shirahana", "Mikuru Hinagata",
+            ],
+        },
+        "artist_aliases": {
+            "Niko Kawagoe": ["川越にこ"],
+            "Rena Miyashita": ["宮下玲奈"],
+        },
+        "studios": {
+            "WEST": {
+                "Vixen": ["vixen", "tushy", "blacked", "slayed", "deeper"],
+                "Wowgirls": ["wowgirls", "ultrafilms"],
+                "MetArt": ["metart", "metartx", "sexart", "vivthomas", "thelifeerotic"],
+                "ExxxtraSmall": ["exxxtrasmall"],
+                "SinfulXXX": ["sinfulxxx"],
+                "BackdoorPOV": ["backdoorpov", "backdoor-pov"],
+            },
+            "JPN": {
+                "Moodyz": ["moodyz"],
+            },
+        },
+    })
+    return {"db_path": str(db_file), "classify": {"video_extensions": [".mp4"]}}
 
 
-def test_exxxtrasmall_studio_classification():
-    config = load_config("config/settings.json")
+def test_dakota_doll_in_settings(seeded_db_config):
+    assert "Dakota Doll" in get_artist_folders(seeded_db_config)
+
+
+def test_exxxtrasmall_studio_classification(seeded_db_config):
     filename = "ExxxtraSmall.26.07.18.Random.Girl.XXX.1080p.MP4-WRB[XC].mp4"
-    assert "ExxxtraSmall" in get_studio_mappings(config)
-    assert classify_filename(filename, config) == "ExxxtraSmall"
+    assert "ExxxtraSmall" in get_studio_mappings(seeded_db_config)
+    assert classify_filename(filename, seeded_db_config) == "ExxxtraSmall"
 
 
-def test_sinfulxxx_studio_classification():
-    config = load_config("config/settings.json")
+def test_sinfulxxx_studio_classification(seeded_db_config):
     filename = "SinfulXXX.26.08.14.Girl.On.Girl.XXX.1080p.MP4-WRB.mp4"
-    assert "SinfulXXX" in get_studio_mappings(config)
-    assert classify_filename(filename, config) == "SinfulXXX"
+    assert "SinfulXXX" in get_studio_mappings(seeded_db_config)
+    assert classify_filename(filename, seeded_db_config) == "SinfulXXX"
 
 
-def test_backdoorpov_studio_classification():
-    config = load_config("config/settings.json")
+def test_backdoorpov_studio_classification(seeded_db_config):
     filename = "BackdoorPOV.26.09.25.Random.Girl.XXX.1080p.mp4"
-    assert "BackdoorPOV" in get_studio_mappings(config)
-    assert classify_filename(filename, config) == "BackdoorPOV"
+    assert "BackdoorPOV" in get_studio_mappings(seeded_db_config)
+    assert classify_filename(filename, seeded_db_config) == "BackdoorPOV"
 
 
-def test_slayed_maps_to_vixen_group():
-    config = load_config("config/settings.json")
+def test_slayed_maps_to_vixen_group(seeded_db_config):
     filename = "Slayed.26.08.20.Girl.Name.XXX.1080p.MP4-WRB.mp4"
-    assert "Slayed" not in get_studio_mappings(config)
-    assert "slayed" in get_studio_mappings(config)["Vixen"]
-    assert classify_filename(filename, config) == "Vixen"
+    assert "Slayed" not in get_studio_mappings(seeded_db_config)
+    assert "slayed" in get_studio_mappings(seeded_db_config)["Vixen"]
+    assert classify_filename(filename, seeded_db_config) == "Vixen"
 
 
-def test_ultrafilms_maps_to_wowgirls_group():
-    config = load_config("config/settings.json")
+def test_ultrafilms_maps_to_wowgirls_group(seeded_db_config):
     filename = "UltraFilms.26.08.20.Girl.Name.XXX.1080p.MP4-WRB.mp4"
-    assert "UltraFilms" not in get_studio_mappings(config)
-    assert "ultrafilms" in get_studio_mappings(config)["Wowgirls"]
-    assert classify_filename(filename, config) == "Wowgirls"
+    assert "UltraFilms" not in get_studio_mappings(seeded_db_config)
+    assert "ultrafilms" in get_studio_mappings(seeded_db_config)["Wowgirls"]
+    assert classify_filename(filename, seeded_db_config) == "Wowgirls"
 
 
-def test_metart_network_consolidation():
-    config = load_config("config/settings.json")
-    studio_map = get_studio_mappings(config)
+def test_metart_network_consolidation(seeded_db_config):
+    studio_map = get_studio_mappings(seeded_db_config)
     assert "MetArt" in studio_map
     assert "TheLifeErotic" not in studio_map
     assert "MetArtX" not in studio_map
 
-    # Sub-brands all map to MetArt
     for sample in [
         "SexArt.26.09.01.Romantic.Scene.1080p.mp4",
         "VivThomas.26.08.15.Sensual.Girls.1080p.mp4",
@@ -100,28 +130,27 @@ def test_metart_network_consolidation():
         "MetArtX.26.06.10.Explicit.FHD.mp4",
         "MetArt.26.05.01.Classic.Beauty.1080p.mp4",
     ]:
-        assert classify_filename(sample, config) == "MetArt"
+        assert classify_filename(sample, seeded_db_config) == "MetArt"
 
 
-
-def test_japanese_artists_classification():
-    config = load_config("config/settings.json")
+def test_japanese_artists_classification(seeded_db_config):
     artists = [
         "MINAMO", "Rena Miyashita", "Rima Arai", "Umi Yatsugake",
         "Hazuki Sano", "Iroha Hakata", "Niko Kawagoe", "Yuna Hinata", "Nia Shirahana", "Mikuru Hinagata"
     ]
     for artist in artists:
-        assert artist in get_artist_folders(config)
-    assert classify_filename("MINAMO_special_01.mp4", config) == "Actors/MINAMO"
-    assert classify_filename("川越にこ_01.mp4", config) == "Actors/Niko Kawagoe"
+        assert artist in get_artist_folders(seeded_db_config)
+    assert classify_filename("MINAMO_special_01.mp4", seeded_db_config) == "Actors/MINAMO"
+    assert classify_filename("川越にこ_01.mp4", seeded_db_config) == "Actors/Niko Kawagoe"
 
 
-def test_japanese_artists_favorite_list():
-    import os
-    config_path = "config/settings.json.example" if os.path.exists("config/settings.json.example") else "config/settings.json"
-    config = load_config(config_path)
-    actual_jpn = config.get("classify", {}).get("artists", {}).get("JPN", [])
-    assert isinstance(actual_jpn, list)
+def test_settings_example_excludes_db_managed_keys():
+    config = load_config("config/settings.json.example")
+    classify = config.get("classify", {})
+    assert "artists" not in classify
+    assert "artist_aliases" not in classify
+    assert "studios" not in classify
+
 def test_classify_by_actress_lookup():
     config = {
         "classify": {

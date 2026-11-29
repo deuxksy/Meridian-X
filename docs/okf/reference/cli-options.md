@@ -21,6 +21,8 @@ Meridian-X의 모든 서브커맨드와 지원 옵션에 대한 상세 명세서
 | `sync` | Transmission 라벨 ➔ Jellyfin 태그 동기화 | - |
 | `tidy` | SSH 원격 정크 삭제, 폴더 Flatten, 파일명 정리 | `--dry-run` |
 | `classify` | SSH 원격 파일 분류 (하이브리드 메타데이터 조회) | `--dry-run`, `--lookup-jav` |
+| `actor` | 즐겨찾기 배우 및 별칭 관리 (`data/meridian.db`) | `list`, `add`, `rm`, `--region`, `--alias`, `--purge` |
+| `studio` | 등록 스튜디오/라벨 및 별칭 관리 (`data/meridian.db`) | `list`, `add`, `rm`, `--region`, `--alias`, `--replace-aliases` |
 | `report` | 스토리지 용량, 이력 대비 실제 잔존율(`retention_stats` 스냅샷 저장) 및 토렌트 상태 리포트 | - |
 
 ---
@@ -67,3 +69,14 @@ uv run meridian classify [OPTIONS]
 | :--- | :--- | :--- |
 | `--dry-run` | 실제 파일 이동 없이 분류 결과 미리보기 | `False` |
 | `--lookup-jav` | `JPN/` 폴더 내 파일 웹 DB 조회 기반 배우 폴더 2차 분류 활성화 | `False` |
+
+### `actor` / `studio`
+```bash
+uv run meridian actor list [--region JPN|WEST]
+uv run meridian actor add "<NAME>" --region JPN|WEST [--alias "<ALIAS>" ...]
+uv run meridian actor rm "<NAME>" [--purge]
+
+uv run meridian studio list [--region JPN|WEST]
+uv run meridian studio add "<NAME>" --region JPN|WEST [--alias "<ALIAS>" ...] [--replace-aliases]
+uv run meridian studio rm "<NAME>"
+```
