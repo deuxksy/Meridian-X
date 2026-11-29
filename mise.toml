@@ -1,2 +1,11 @@
 [hooks]
 enter = "git pull --ff-only"
+
+[tasks.actor]
+description = "즐겨찾기 배우 및 별칭 관리 (meridian.db)"
+run = "uv run meridian actor"
+
+[tasks.studio]
+description = "등록 스튜디오/라벨 및 별칭 관리 (meridian.db)"
+run = "uv run meridian studio"
+
