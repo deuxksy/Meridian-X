@@ -177,3 +177,76 @@ def test_retention_stats_roundtrip(tmp_path: Path):
     }
 
 
+def test_favorite_actors_crud_and_profile_preservation(tmp_path):
+    db = MeridianDB(tmp_path / "meridian.db")
+    db.save_actress({
+        "name": "Rena Miyashita",
+        "region": "JPN",
+        "birthday": "2002-07-15",
+        "aliases": ["宮下玲奈"],
+    })
+    assert db.get_favorite_actors() == []
+
+    rec = db.add_favorite_actor("rena miyashita", aliases=[" 宮下玲奈 ", "", "れな"])
+    assert rec["name"] == "Rena Miyashita"
+    assert rec["is_favorite"] is True
+    assert rec["birthday"] == "2002-07-15"
+    assert rec["aliases"] == ["宮下玲奈", "れな"]
+
+    db.save_actress({
+        "name": "Rena Miyashita",
+        "region": "JPN",
+        "birthday": "2002-07-15",
+        "aliases": ["宮下玲奈", "れな"],
+    })
+    assert db.get_favorite_actors("JPN") == ["Rena Miyashita"]
+    assert db.get_favorite_actor_aliases("JPN") == {"Rena Miyashita": ["宮下玲奈", "れな"]}
+    details = db.list_favorite_actors_detail("JPN")
+    assert len(details) == 1 and details[0]["name"] == "Rena Miyashita"
+
+    assert db.remove_favorite_actor("RENA MIYASHITA", purge=False) is True
+    assert db.get_favorite_actors() == []
+    assert db.get_actress("Rena Miyashita")["birthday"] == "2002-07-15"
+
+    assert db.remove_favorite_actor("Rena Miyashita", purge=True) is True
+    assert db.get_actress("Rena Miyashita") is None
+
+
+def test_add_new_favorite_actor_requires_region(tmp_path):
+    import pytest
+
+    db = MeridianDB(tmp_path / "meridian.db")
+    with pytest.raises(ValueError, match="region"):
+        db.add_favorite_actor("New Actor")
+
+
+def test_studios_crud_and_case_matching(tmp_path):
+    db = MeridianDB(tmp_path / "meridian.db")
+    db.save_studio("Vixen", "west", aliases=["vixen", "tushy"])
+    db.save_studio("vixen", "WEST", aliases=["slayed", " tushy ", ""], merge_aliases=True)
+    assert db.get_studios("WEST") == {"Vixen": ["vixen", "tushy", "slayed"]}
+    details = db.list_studios_detail("WEST")
+    assert details == [{"name": "Vixen", "region": "WEST", "aliases": ["vixen", "tushy", "slayed"]}]
+
+    db.save_studio("Vixen", "WEST", aliases=["vixen"], merge_aliases=False)
+    assert db.get_studios("WEST") == {"Vixen": ["vixen"]}
+
+    assert db.remove_studio("VIXEN") is True
+    assert db.get_studios() == {}
+
+
+def test_migrate_classify_config_idempotent(tmp_path):
+    db = MeridianDB(tmp_path / "meridian.db")
+    cfg = {
+        "artists": {"JPN": ["Kanna Seto"], "WEST": ["Dakota Doll"]},
+        "artist_aliases": {"Kanna Seto": ["瀬戸環奈"]},
+        "studios": {"WEST": {"Vixen": ["vixen", "tushy"]}, "JPN": {"Moodyz": ["moodyz"]}},
+    }
+    counts = db.migrate_classify_config(cfg)
+    assert counts == {"actors": 2, "studios": 2}
+    assert db.get_favorite_actors("JPN") == ["Kanna Seto"]
+    assert db.get_favorite_actor_aliases("JPN") == {"Kanna Seto": ["瀬戸環奈"]}
+    assert db.get_studios("WEST") == {"Vixen": ["vixen", "tushy"]}
+
+
+
