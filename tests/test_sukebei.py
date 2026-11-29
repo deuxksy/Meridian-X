@@ -395,3 +395,16 @@ def test_parse_rss_sukebei_namespace_and_guid_view_url():
     assert payload is not None
     assert payload["type"] == "magnet"
     assert "9bdda2ab311101e1781cf88a91cfde71795e4d1a" in payload["data"]
+
+
+def test_sukebei_whitelist_matches_db_actor_alias(tmp_path):
+    from meridian_x.db import MeridianDB
+    from meridian_x.sources.sukebei import is_whitelisted_title
+
+    db_file = tmp_path / "meridian.db"
+    db = MeridianDB(db_file)
+    db.add_favorite_actor("Kanna Seto", region="JPN", aliases=["瀬戸環奈"])
+
+    cfg = {"db_path": str(db_file), "classify": {}}
+    assert is_whitelisted_title("[1080p] 瀬戸環奈 特別編", cfg) is True
+

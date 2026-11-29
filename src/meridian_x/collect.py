@@ -56,7 +56,7 @@ def run_transmission(max_count: int = 30, source: str = None, dry_run: bool = Fa
     logger.info(f"Sources: {list(active_sources.keys())}")
 
     # history 로드 (MeridianDB 사용)
-    db = MeridianDB()
+    db = MeridianDB(db_path=config.get("db_path"))
     if history_file and Path(history_file).exists():
         db.migrate_history_txt(history_file)
     history = db.get_download_history()
@@ -78,6 +78,7 @@ def run_transmission(max_count: int = 30, source: str = None, dry_run: bool = Fa
 
         effective_config = {
             **collection_config,
+            "db_path": config.get("db_path"),
             "proxy": config.get("proxy"),
             "proxies": config.get("proxies"),
             "flaresolverr": config.get("flaresolverr"),
@@ -295,7 +296,7 @@ def run_favorite(dry_run: bool = False) -> None:
         return
 
     logger.info(f"=== Favorite Collect Started: {list(active.keys())} ===")
-    db = MeridianDB()
+    db = MeridianDB(db_path=config.get("db_path"))
     history = db.get_download_history()
 
     total_count = 0
@@ -305,6 +306,7 @@ def run_favorite(dry_run: bool = False) -> None:
 
         effective_config = {
             **collection_config,
+            "db_path": config.get("db_path"),
             "proxy": config.get("proxy"),
             "proxies": config.get("proxies"),
             "flaresolverr": config.get("flaresolverr"),

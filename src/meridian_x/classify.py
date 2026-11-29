@@ -9,7 +9,10 @@ import re
 import shlex
 import subprocess
 
+from pathlib import Path
+
 from .core import load_config
+from .db import MeridianDB
 from .jav_lookup import extract_jav_code, lookup_jav_actresses
 from .jav_metadata import get_jav_metadata
 from .remote import run_remote_ssh
@@ -91,63 +94,117 @@ def _normalize_name(name: str) -> str:
     return re.sub(r'[\._\-\s]+', '', name).lower()
 
 
+_INLINE_CLASSIFY_KEYS = (
+    "artists",
+    "artist_folders",
+    "artist_aliases",
+    "studios",
+    "studio_folders",
+)
+
+
+def _has_inline_classify_keys(config: dict) -> bool:
+    classify = config.get("classify", {})
+    return isinstance(classify, dict) and any(k in classify for k in _INLINE_CLASSIFY_KEYS)
+
+
+def _resolve_db(config: dict) -> MeridianDB | None:
+    explicit_db = config.get("db_path")
+    if explicit_db:
+        return MeridianDB(db_path=explicit_db)
+    default_db = Path("data/meridian.db")
+    if default_db.exists():
+        return MeridianDB(db_path=default_db)
+    return None
+
+
 def get_artist_folders(config: dict, region: str | None = None) -> list[str]:
     """
-    classify.artists (WEST/JPN dict 구조) 지원 helper.
-    region이 주어지면 해당 region만, None이면 모든 아티스트 반환.
-    기존 artist_folders 리스트 fallback 지원.
+    선호 배우 폴더 목록 반환.
+    인라인 classify 키가 있으면 config를 사용하고, 없으면 MeridianDB를 조회한다.
     """
     classify = config.get("classify", {})
-    artists_cfg = classify.get("artists")
-    if isinstance(artists_cfg, dict):
-        if region:
-            return list(artists_cfg.get(region, []))
-        result = []
-        for reg_list in artists_cfg.values():
-            if isinstance(reg_list, list):
-                result.extend(reg_list)
-        return result
-    elif isinstance(artists_cfg, list):
-        return list(artists_cfg)
+    if _has_inline_classify_keys(config):
+        artists_cfg = classify.get("artists")
+        if isinstance(artists_cfg, dict):
+            if region:
+                return list(artists_cfg.get(region, []))
+            result = []
+            for reg_list in artists_cfg.values():
+                if isinstance(reg_list, list):
+                    result.extend(reg_list)
+            return result
+        if isinstance(artists_cfg, list):
+            return list(artists_cfg)
+        legacy = classify.get("artist_folders")
+        if isinstance(legacy, list):
+            return list(legacy)
+        return []
 
-    legacy = classify.get("artist_folders")
-    if isinstance(legacy, list):
-        return list(legacy)
-    return []
+    db = _resolve_db(config)
+    return db.get_favorite_actors(region=region) if db else []
+
+
+def get_artist_aliases(config: dict, region: str | None = None) -> dict[str, list[str]]:
+    """
+    선호 배우 별칭 매핑({canonical_name: [aliases...]}) 반환.
+    인라인 classify 키가 있으면 config를 사용하고, 없으면 MeridianDB를 조회한다.
+    """
+    classify = config.get("classify", {})
+    if _has_inline_classify_keys(config):
+        aliases_map = classify.get("artist_aliases", {})
+        if not isinstance(aliases_map, dict):
+            return {}
+        allowed = set(get_artist_folders(config, region=region)) if region else None
+        result: dict[str, list[str]] = {}
+        for canonical, aliases in aliases_map.items():
+            if allowed is not None and canonical not in allowed:
+                continue
+            alias_list = list(aliases) if isinstance(aliases, list) else [aliases]
+            result[canonical] = alias_list
+        return result
+
+    db = _resolve_db(config)
+    return db.get_favorite_actor_aliases(region=region) if db else {}
 
 
 def get_studio_mappings(config: dict, region: str | None = None) -> dict[str, list[str]]:
     """
-    classify.studios (WEST/JPN dict 구조) 지원 helper.
-    region이 주어지면 해당 region만, None이면 모든 스튜디오 반환.
-    returns dict: { CanonicalStudioName: [aliases...] }
-    기존 studio_folders 리스트 fallback 지원.
+    등록 스튜디오 매핑({CanonicalStudioName: [aliases...]}) 반환.
+    인라인 classify 키가 있으면 config를 사용하고, 없으면 MeridianDB를 조회한다.
     """
     classify = config.get("classify", {})
-    studios_cfg = classify.get("studios")
-    if isinstance(studios_cfg, dict):
-        if region:
-            reg_studios = studios_cfg.get(region, {})
-            if isinstance(reg_studios, dict):
-                return {k: list(v) if isinstance(v, list) else [v] for k, v in reg_studios.items()}
-            return {}
-        mapping = {}
-        for reg_studios in studios_cfg.values():
-            if isinstance(reg_studios, dict):
-                for k, v in reg_studios.items():
-                    aliases = list(v) if isinstance(v, list) else [v]
-                    if k in mapping:
-                        mapping[k].extend(aliases)
-                    else:
-                        mapping[k] = aliases
-        return mapping
-    elif isinstance(studios_cfg, list):
-        return {studio: [studio.lower()] for studio in studios_cfg}
+    if _has_inline_classify_keys(config):
+        studios_cfg = classify.get("studios")
+        if isinstance(studios_cfg, dict):
+            if region:
+                reg_studios = studios_cfg.get(region, {})
+                if isinstance(reg_studios, dict):
+                    return {k: list(v) if isinstance(v, list) else [v] for k, v in reg_studios.items()}
+                return {}
+            mapping: dict[str, list[str]] = {}
+            for reg_studios in studios_cfg.values():
+                if isinstance(reg_studios, dict):
+                    for k, v in reg_studios.items():
+                        aliases = list(v) if isinstance(v, list) else [v]
+                        if k in mapping:
+                            mapping[k].extend(aliases)
+                        else:
+                            mapping[k] = aliases
+                elif isinstance(reg_studios, list):
+                    for k, v in studios_cfg.items():
+                        mapping[k] = list(v) if isinstance(v, list) else [v]
+                    break
+            return mapping
+        if isinstance(studios_cfg, list):
+            return {studio: [studio.lower()] for studio in studios_cfg}
+        legacy = classify.get("studio_folders")
+        if isinstance(legacy, list):
+            return {studio: [studio.lower()] for studio in legacy}
+        return {}
 
-    legacy = classify.get("studio_folders")
-    if isinstance(legacy, list):
-        return {studio: [studio.lower()] for studio in legacy}
-    return {}
+    db = _resolve_db(config)
+    return db.get_studios(region=region) if db else {}
 
 
 def _match_artist(text: str, config: dict, exact: bool = False) -> str | None:
@@ -164,12 +221,9 @@ def _match_artist(text: str, config: dict, exact: bool = False) -> str | None:
     for folder in get_artist_folders(config):
         if matches(folder):
             return f"Actors/{folder}"
-    aliases_map = config.get("classify", {}).get("artist_aliases", {})
-    if isinstance(aliases_map, dict):
-        for canonical, aliases in aliases_map.items():
-            alias_list = aliases if isinstance(aliases, list) else [aliases]
-            if any(matches(alias) for alias in alias_list):
-                return f"Actors/{canonical}"
+    for canonical, aliases in get_artist_aliases(config).items():
+        if any(matches(alias) for alias in aliases):
+            return f"Actors/{canonical}"
     return None
 
 

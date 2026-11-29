@@ -448,6 +448,46 @@ def test_list_folders_script_skips_zero_byte_when_min_size_zero(tmp_path):
     assert res.stdout.splitlines() == ["nonempty"]
 
 
+def test_db_backed_lookup_and_inline_isolation(tmp_path):
+    from meridian_x.db import MeridianDB
+    from meridian_x.core import score_taste
+    from meridian_x.classify import (
+        get_artist_folders,
+        get_artist_aliases,
+        get_studio_mappings,
+        classify_filename,
+    )
+
+    db_file = tmp_path / "meridian.db"
+    db = MeridianDB(db_file)
+    db.add_favorite_actor("Kanna Seto", region="JPN", aliases=["瀬戸環奈"])
+    db.save_studio("Vixen", region="WEST", aliases=["vixen", "tushy"])
+
+    # 1. Config without inline keys reads from DB
+    db_cfg = {"db_path": str(db_file), "classify": {"video_extensions": [".mp4"]}}
+    assert get_artist_folders(db_cfg, region="JPN") == ["Kanna Seto"]
+    assert get_artist_aliases(db_cfg, region="JPN") == {"Kanna Seto": ["瀬戸環奈"]}
+    assert get_studio_mappings(db_cfg, region="WEST") == {"Vixen": ["vixen", "tushy"]}
+    assert classify_filename("SNOS-461.瀬戸環奈.mp4", db_cfg) == "Actors/Kanna Seto"
+    assert classify_filename("Tushy.26.11.15.Scene.mp4", db_cfg) == "Vixen"
+    pts, reasons = score_taste({"title": "SNOS-461 瀬戸環奈 1080p"}, db_cfg)
+    assert pts >= 30.0 and any("actor:Kanna Seto" in r for r in reasons)
+
+    # 2. Config with explicit empty inline keys NEVER leaks from populated DB
+    isolated_cfg = {
+        "db_path": str(db_file),
+        "classify": {
+            "artists": {"WEST": [], "JPN": []},
+            "studios": {"WEST": {}, "JPN": {}},
+        },
+    }
+    assert get_artist_folders(isolated_cfg) == []
+    assert get_artist_aliases(isolated_cfg) == {}
+    assert get_studio_mappings(isolated_cfg) == {}
+    assert classify_filename("Tushy.26.11.15.Scene.mp4", isolated_cfg) == "West"
+
+
+
 
 
 
