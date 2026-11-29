@@ -48,3 +48,27 @@ run = "uv run meridian actor"
 [tasks.studio]
 description = "등록 스튜디오/라벨 및 별칭 관리 (meridian.db)"
 run = "uv run meridian studio"
+
+[tasks.test]
+description = "전체 단위 테스트 실행 (pytest)"
+run = "uv run pytest tests/ -v"
+
+[tasks.audit]
+description = "보안 정적 분석 및 의존성 취약점 점검 (bandit + pip-audit)"
+run = """
+(bandit -r src -ll || uvx bandit -r src -ll)
+(pip-audit -r requirements.txt || uvx pip-audit -r requirements.txt)
+"""
+
+[tasks."sops:encrypt"]
+description = "config/settings.json → config/settings.json.sops 암호화 갱신"
+run = "sops --encrypt --input-type binary --output-type binary config/settings.json > config/settings.json.sops"
+
+[tasks."sops:decrypt"]
+description = "config/settings.json.sops → config/settings.json 복호화 복원"
+run = "sops --decrypt --input-type binary --output-type binary config/settings.json.sops > config/settings.json"
+
+[tasks."deps:compile"]
+description = "pyproject.toml 기준 requirements.txt 동기화"
+run = "uv pip compile --upgrade pyproject.toml -o requirements.txt"
+
