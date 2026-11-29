@@ -32,7 +32,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 
 ## Configuration
 
-- `pyproject.toml`: Python 3.12+, hatchling build, `meridian` console script.
+- `pyproject.toml`: Python 3.14+, hatchling build, `meridian` console script.
 - `mise.toml`: 프로젝트 전체 CLI(`meridian` 12개) 및 개발·운영 태스크(`test`, `audit`, `sops:encrypt`, `sops:decrypt`, `deps:compile`) 진입점 (`mise tasks`로 조회).
 - `config/settings.json`: 메인 설정. gitignored. 최상위 `proxy`(gluetun HTTP proxy URL)는 전 소스 fetch 우회에 사용한다.
 - `config/settings.json.example`: 설정 템플릿.
