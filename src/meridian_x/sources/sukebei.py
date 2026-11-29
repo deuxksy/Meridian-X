@@ -14,6 +14,7 @@ import requests
 from bs4 import BeautifulSoup
 from meridian_x.classify import (
     _normalize_name,
+    get_artist_aliases,
     get_artist_folders,
     get_studio_mappings,
 )
@@ -121,6 +122,8 @@ def is_whitelisted_title(title: str, config: dict) -> bool:
         return False
 
     keywords = set(get_artist_folders(config, region="JPN"))
+    for aliases in get_artist_aliases(config, region="JPN").values():
+        keywords.update(aliases)
     for studio, aliases in get_studio_mappings(config, region="JPN").items():
         keywords.add(studio)
         keywords.update(aliases)

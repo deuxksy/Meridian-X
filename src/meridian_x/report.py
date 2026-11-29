@@ -117,10 +117,12 @@ def retention_status(remote: dict, config: dict, db: MeridianDB) -> None:
     actor_counts: Counter[str] = Counter()
     prefix_counts: Counter[str] = Counter()
     top_dirs: set[str] = set()
-    jpn_actors = set(config.get("classify", {}).get("artists", {}).get("JPN", []))
-    west_actors = set(config.get("classify", {}).get("artists", {}).get("WEST", []))
+    from .classify import get_artist_folders, get_studio_mappings
+
+    jpn_actors = set(get_artist_folders(config, region="JPN"))
+    west_actors = set(get_artist_folders(config, region="WEST"))
     all_actors = jpn_actors | west_actors
-    west_studios = set(config.get("classify", {}).get("studios", {}).get("WEST", {}).keys())
+    west_studios = set(get_studio_mappings(config, region="WEST").keys())
 
     import re
     for rel in rel_paths:
@@ -226,7 +228,7 @@ def run() -> None:
     disk_status(remote)
 
     logger.info("[Retention] 이력 대비 실제 잔존율")
-    retention_status(remote, config, MeridianDB())
+    retention_status(remote, config, MeridianDB(db_path=config.get("db_path")))
 
     logger.info("[Transmission] 토렌트 상태")
     if not tx_config.get("rpc_url"):

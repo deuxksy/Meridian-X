@@ -73,9 +73,18 @@ class MeridianDB:
                     concept TEXT,
                     aliases TEXT,
                     source_url TEXT,
+                    is_favorite INTEGER NOT NULL DEFAULT 0,
                     updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
                 );
                 CREATE INDEX IF NOT EXISTS idx_actresses_region ON actresses(region);
+
+                CREATE TABLE IF NOT EXISTS studios (
+                    name TEXT PRIMARY KEY,
+                    region TEXT NOT NULL,
+                    aliases TEXT NOT NULL DEFAULT '[]',
+                    updated_at DATETIME DEFAULT CURRENT_TIMESTAMP
+                );
+                CREATE INDEX IF NOT EXISTS idx_studios_region ON studios(region);
 
                 CREATE TABLE IF NOT EXISTS retention_stats (
                     entity_type TEXT NOT NULL,
@@ -85,10 +94,13 @@ class MeridianDB:
                     PRIMARY KEY (entity_type, name)
                 );
             """)
-            # 구버전 actresses 테이블 마이그레이션 (name_en 컬럼 추가)
+            # 구버전 actresses 테이블 마이그레이션 (name_en, is_favorite 컬럼 추가)
             cols = {row[1] for row in conn.execute("PRAGMA table_info(actresses)")}
             if "name_en" not in cols:
                 conn.execute("ALTER TABLE actresses ADD COLUMN name_en TEXT")
+            if "is_favorite" not in cols:
+                conn.execute("ALTER TABLE actresses ADD COLUMN is_favorite INTEGER NOT NULL DEFAULT 0")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_actresses_favorite ON actresses(is_favorite, region)")
 
     def get_download_history(self) -> Set[str]:
         with self.get_connection() as conn:
@@ -274,18 +286,43 @@ class MeridianDB:
                 }
             return res
 
+    @staticmethod
+    def _clean_aliases(aliases: Iterable[str] | str | None) -> list[str]:
+        if not aliases:
+            return []
+        if isinstance(aliases, str):
+            aliases = [aliases]
+        cleaned: list[str] = []
+        for item in aliases:
+            if not isinstance(item, str):
+                continue
+            val = item.strip()
+            if val and val not in cleaned:
+                cleaned.append(val)
+        return cleaned
+
     def save_actress(self, profile: dict) -> None:
-        """즐겨찾기 배우 프로필 upsert. aliases는 JSON으로 저장."""
+        """즐겨찾기 배우 프로필 upsert. aliases는 JSON으로 저장하며, is_favorite 미지정 시 기존 값을 보존."""
         with self.get_connection() as conn:
+            existing = conn.execute(
+                "SELECT name, is_favorite FROM actresses WHERE LOWER(name) = LOWER(?)",
+                (profile["name"],),
+            ).fetchone()
+            canonical_name = existing["name"] if existing else profile["name"]
+            if "is_favorite" in profile:
+                is_fav = 1 if profile["is_favorite"] else 0
+            else:
+                is_fav = int(existing["is_favorite"]) if existing else 0
+            aliases = self._clean_aliases(profile.get("aliases", []))
             conn.execute(
                 """
                 INSERT OR REPLACE INTO actresses
                 (name, name_en, region, birthday, height_cm, measurements, debut, debut_work,
-                 label, agency, concept, aliases, source_url, updated_at)
-                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
+                 label, agency, concept, aliases, source_url, is_favorite, updated_at)
+                VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, CURRENT_TIMESTAMP)
                 """,
                 (
-                    profile["name"],
+                    canonical_name,
                     profile.get("name_en"),
                     profile.get("region"),
                     profile.get("birthday"),
@@ -296,14 +333,17 @@ class MeridianDB:
                     profile.get("label"),
                     profile.get("agency"),
                     profile.get("concept"),
-                    json.dumps(profile.get("aliases", []), ensure_ascii=False),
+                    json.dumps(aliases, ensure_ascii=False),
                     profile.get("source_url"),
+                    is_fav,
                 ),
             )
 
     def get_actress(self, name: str) -> dict | None:
         with self.get_connection() as conn:
-            row = conn.execute("SELECT * FROM actresses WHERE name = ?", (name,)).fetchone()
+            row = conn.execute(
+                "SELECT * FROM actresses WHERE LOWER(name) = LOWER(?)", (name,)
+            ).fetchone()
             if not row:
                 return None
             return {
@@ -320,17 +360,220 @@ class MeridianDB:
                 "concept": row["concept"],
                 "aliases": json.loads(row["aliases"]) if row["aliases"] else [],
                 "source_url": row["source_url"],
+                "is_favorite": bool(row["is_favorite"]),
             }
 
     def get_all_actresses(self, region: str | None = None) -> list[dict]:
         with self.get_connection() as conn:
             if region:
                 rows = conn.execute(
-                    "SELECT name FROM actresses WHERE region = ? ORDER BY name", (region,)
+                    "SELECT name FROM actresses WHERE region = ? ORDER BY name",
+                    (region.upper(),),
                 ).fetchall()
             else:
                 rows = conn.execute("SELECT name FROM actresses ORDER BY name").fetchall()
             return [r for row in rows if (r := self.get_actress(row["name"])) is not None]
+
+    def add_favorite_actor(
+        self,
+        name: str,
+        region: str | None = None,
+        aliases: list[str] | None = None,
+    ) -> dict:
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Actor name must not be empty")
+        existing = self.get_actress(clean_name)
+        if existing:
+            target_region = region.strip().upper() if region and region.strip() else existing["region"].upper()
+            merged_aliases = self._clean_aliases([*existing.get("aliases", []), *self._clean_aliases(aliases)])
+            profile = {
+                **existing,
+                "name": existing["name"],
+                "region": target_region,
+                "aliases": merged_aliases,
+                "is_favorite": True,
+            }
+            self.save_actress(profile)
+            return self.get_actress(existing["name"])  # type: ignore[return-value]
+
+        if not region or not region.strip():
+            raise ValueError(f"region is required when adding new actor '{clean_name}'")
+        target_region = region.strip().upper()
+        profile = {
+            "name": clean_name,
+            "name_en": clean_name,
+            "region": target_region,
+            "aliases": self._clean_aliases(aliases),
+            "is_favorite": True,
+        }
+        self.save_actress(profile)
+        return self.get_actress(clean_name)  # type: ignore[return-value]
+
+    def remove_favorite_actor(self, name: str, purge: bool = False) -> bool:
+        with self.get_connection() as conn:
+            row = conn.execute(
+                "SELECT name FROM actresses WHERE LOWER(name) = LOWER(?)", (name.strip(),)
+            ).fetchone()
+            if not row:
+                return False
+            canonical = row["name"]
+            if purge:
+                conn.execute("DELETE FROM actresses WHERE name = ?", (canonical,))
+            else:
+                conn.execute(
+                    "UPDATE actresses SET is_favorite = 0, updated_at = CURRENT_TIMESTAMP WHERE name = ?",
+                    (canonical,),
+                )
+            return True
+
+    def get_favorite_actors(self, region: str | None = None) -> list[str]:
+        with self.get_connection() as conn:
+            if region:
+                rows = conn.execute(
+                    "SELECT name FROM actresses WHERE is_favorite = 1 AND region = ? ORDER BY name",
+                    (region.upper(),),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT name FROM actresses WHERE is_favorite = 1 ORDER BY name"
+                ).fetchall()
+            return [row["name"] for row in rows]
+
+    def get_favorite_actor_aliases(self, region: str | None = None) -> dict[str, list[str]]:
+        with self.get_connection() as conn:
+            if region:
+                rows = conn.execute(
+                    "SELECT name, aliases FROM actresses WHERE is_favorite = 1 AND region = ? ORDER BY name",
+                    (region.upper(),),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT name, aliases FROM actresses WHERE is_favorite = 1 ORDER BY name"
+                ).fetchall()
+            result: dict[str, list[str]] = {}
+            for row in rows:
+                parsed = json.loads(row["aliases"]) if row["aliases"] else []
+                cleaned = self._clean_aliases(parsed)
+                if cleaned:
+                    result[row["name"]] = cleaned
+            return result
+
+    def list_favorite_actors_detail(self, region: str | None = None) -> list[dict]:
+        names = self.get_favorite_actors(region=region)
+        return [r for n in names if (r := self.get_actress(n)) is not None]
+
+    def save_studio(
+        self,
+        name: str,
+        region: str,
+        aliases: list[str] | None = None,
+        merge_aliases: bool = True,
+    ) -> dict:
+        clean_name = name.strip()
+        if not clean_name:
+            raise ValueError("Studio name must not be empty")
+        if not region or not region.strip():
+            raise ValueError("region is required for studio")
+        target_region = region.strip().upper()
+        incoming = self._clean_aliases(aliases)
+
+        with self.get_connection() as conn:
+            existing = conn.execute(
+                "SELECT name, aliases FROM studios WHERE LOWER(name) = LOWER(?)",
+                (clean_name,),
+            ).fetchone()
+            canonical = existing["name"] if existing else clean_name
+            if existing and merge_aliases:
+                prev = json.loads(existing["aliases"]) if existing["aliases"] else []
+                final_aliases = self._clean_aliases([*prev, *incoming])
+            else:
+                final_aliases = incoming if incoming else [canonical.lower()]
+            if not final_aliases:
+                final_aliases = [canonical.lower()]
+
+            conn.execute(
+                """
+                INSERT OR REPLACE INTO studios (name, region, aliases, updated_at)
+                VALUES (?, ?, ?, CURRENT_TIMESTAMP)
+                """,
+                (canonical, target_region, json.dumps(final_aliases, ensure_ascii=False)),
+            )
+            return {"name": canonical, "region": target_region, "aliases": final_aliases}
+
+    def remove_studio(self, name: str) -> bool:
+        with self.get_connection() as conn:
+            row = conn.execute(
+                "SELECT name FROM studios WHERE LOWER(name) = LOWER(?)", (name.strip(),)
+            ).fetchone()
+            if not row:
+                return False
+            conn.execute("DELETE FROM studios WHERE name = ?", (row["name"],))
+            return True
+
+    def get_studios(self, region: str | None = None) -> dict[str, list[str]]:
+        with self.get_connection() as conn:
+            if region:
+                rows = conn.execute(
+                    "SELECT name, aliases FROM studios WHERE region = ? ORDER BY name",
+                    (region.upper(),),
+                ).fetchall()
+            else:
+                rows = conn.execute("SELECT name, aliases FROM studios ORDER BY name").fetchall()
+            return {
+                row["name"]: self._clean_aliases(json.loads(row["aliases"]) if row["aliases"] else [])
+                for row in rows
+            }
+
+    def list_studios_detail(self, region: str | None = None) -> list[dict]:
+        with self.get_connection() as conn:
+            if region:
+                rows = conn.execute(
+                    "SELECT name, region, aliases FROM studios WHERE region = ? ORDER BY region, name",
+                    (region.upper(),),
+                ).fetchall()
+            else:
+                rows = conn.execute(
+                    "SELECT name, region, aliases FROM studios ORDER BY region, name"
+                ).fetchall()
+            return [
+                {
+                    "name": row["name"],
+                    "region": row["region"],
+                    "aliases": self._clean_aliases(json.loads(row["aliases"]) if row["aliases"] else []),
+                }
+                for row in rows
+            ]
+
+    def migrate_classify_config(self, classify_cfg: dict) -> dict[str, int]:
+        actor_count = 0
+        studio_count = 0
+        aliases_map = classify_cfg.get("artist_aliases", {})
+        if not isinstance(aliases_map, dict):
+            aliases_map = {}
+
+        artists_cfg = classify_cfg.get("artists", {})
+        if isinstance(artists_cfg, dict):
+            for reg, names in artists_cfg.items():
+                if not isinstance(names, list):
+                    continue
+                for actor_name in names:
+                    raw_aliases = aliases_map.get(actor_name, [])
+                    alias_list = raw_aliases if isinstance(raw_aliases, list) else [raw_aliases]
+                    self.add_favorite_actor(actor_name, region=reg, aliases=alias_list)
+                    actor_count += 1
+
+        studios_cfg = classify_cfg.get("studios", {})
+        if isinstance(studios_cfg, dict):
+            for reg, studio_dict in studios_cfg.items():
+                if not isinstance(studio_dict, dict):
+                    continue
+                for st_name, raw_aliases in studio_dict.items():
+                    alias_list = raw_aliases if isinstance(raw_aliases, list) else [raw_aliases]
+                    self.save_studio(st_name, region=reg, aliases=alias_list, merge_aliases=True)
+                    studio_count += 1
+
+        return {"actors": actor_count, "studios": studio_count}
 
     def migrate_json_caches(
         self,

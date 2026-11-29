@@ -30,7 +30,7 @@ Meridian-X의 설정 파일 구조, 필수/선택 키 및 보안 관리(SOPS 암
 | `proxy` | 선택 | 사이트 접속 우회 HTTP 프록시 URL (gluetun). 설정 시 소스 fetch가 `proxy → lt SSH → 직접` 순서로 시도된다 |
 | `flaresolverr` | 선택 | Cloudflare JS challenge 우회용 FlareSolverr (`url`: `.../v1` endpoint, `proxy`: FlareSolverr 컨테이너 기준 egress 프록시). OneJAV 전용 |
 | `stashdb` | 선택 | 서양 미디어 메타데이터 조회용 StashDB GraphQL API (`api_key`) |
-| `classify` | 필수 | 미디어 자동 분류 규칙 (`artists`, `artist_aliases`, `studios`, `delete_keywords`, `delete_extensions`, `clean_prefixes`) |
+| `classify` | 필수 | 미디어 자동 분류 정적 규칙 (`video_extensions`, `delete_keywords`, `delete_extensions`, `clean_prefixes`). 배우·별칭·스튜디오는 `data/meridian.db`에서 관리 |
 | `genres` | 선택 | 장르별 키워드 및 접두사 매핑 규칙 |
 
 ---
@@ -86,7 +86,7 @@ Meridian-X의 설정 파일 구조, 필수/선택 키 및 보안 관리(SOPS 암
 }
 ```
 
-### `collection` 및 `classify.artist_aliases`
+### `collection` 및 `classify` (정적 규칙)
 ```json
 {
   "collection": {
@@ -97,19 +97,15 @@ Meridian-X의 설정 파일 구조, 필수/선택 키 및 보안 관리(SOPS 암
     }
   },
   "classify": {
-    "artists": {
-      "WEST": ["Dakota Doll", "Kubera Fortuna"],
-      "JPN": ["MINAMO", "Rena Miyashita", "Niko Kawagoe"]
-    },
-    "artist_aliases": {
-      "Rena Miyashita": ["宮下玲奈"],
-      "Niko Kawagoe": ["川越にこ"]
-    }
+    "delete_keywords": ["sample", "trailer", "preview"],
+    "delete_extensions": [".txt", ".url", ".nfo"],
+    "video_extensions": [".mp4", ".mkv", ".avi"],
+    "clean_prefixes": ["hhd800.com@", "4k688.com@", "gg5.co@"]
   }
 }
 ```
-- `collection.scoring`: `retention_stats`(실제 디스크 잔존 스냅샷)와 메타데이터 캐시를 결합해 전 소스 후보를 글로벌 정렬하며, `min_score > 0`일 때 미만 항목을 스킵한다(`0.0`이면 정렬·로그만 수행).
-- `classify.artist_aliases`: 배우 표준 폴더명(영문 `First Last`)에 한자·가나·별칭을 매핑해 분류 및 취향 스코어링 시 동일 배우로 통합한다.
+- `collection.scoring`: `retention_stats`(실제 디스크 잔존 스냅샷), 메타데이터 캐시, 그리고 `data/meridian.db`의 선호 배우/스튜디오를 결합해 전 소스 후보를 글로벌 정렬하며, `min_score > 0`일 때 미만 항목을 스킵한다(`0.0`이면 정렬·로그만 수행).
+- **선호 배우·별칭·스튜디오 관리 (`data/meridian.db`)**: 자주 변경되는 배우(`actresses.is_favorite`, `aliases`)와 스튜디오(`studios`)는 `settings.json`이 아닌 SQLite(`data/meridian.db`)에 저장하며 `uv run meridian actor` / `uv run meridian studio` 명령으로 관리한다.
 
 ### `transmission`
 ```json
