@@ -4,41 +4,16 @@ python = "3.14"
 [hooks]
 enter = "git pull --ff-only"
 
-[tasks.pipeline]
-description = "전체 파이프라인 실행 (stop → filter → label → sync → tidy → classify → refresh → report)"
-run = "uv run meridian pipeline"
+[tasks.actor]
+description = "즐겨찾기 배우 및 별칭 관리 (meridian.db)"
+run = "uv run meridian actor"
 
-[tasks."pipeline:dry"]
-description = "전체 파이프라인 미리보기 (--dry-run)"
-run = "uv run meridian pipeline --dry-run"
-
-[tasks.transmission]
-description = "전 소스 RSS 수집 및 Transmission RPC 전송"
-run = "uv run meridian transmission"
-
-[tasks.favorite]
-description = "즐겨찾기(token URL) 수동 수집"
-run = "uv run meridian favorite"
-
-[tasks.search]
-description = "키워드 검색 및 선별/자동 다운로드"
-run = "uv run meridian search"
-
-[tasks.filter]
-description = "기존 토렌트 광고/정크 파일 제외"
-run = "uv run meridian filter"
-
-[tasks.label]
-description = "기존 토렌트 메이커 코드/배우 라벨 설정"
-run = "uv run meridian label"
-
-[tasks.sync]
-description = "Transmission 라벨 → Jellyfin 태그 동기화"
-run = "uv run meridian sync"
-
-[tasks.tidy]
-description = "원격 정크 삭제, 폴더 Flatten, 파일명 정리"
-run = "uv run meridian tidy"
+[tasks.audit]
+description = "보안 정적 분석 및 의존성 취약점 점검 (bandit + pip-audit)"
+run = """
+(bandit -r src -ll || uvx bandit -r src -ll)
+(pip-audit -r requirements.txt || uvx pip-audit -r requirements.txt)
+"""
 
 [tasks.classify]
 description = "원격 미디어 파일 분류 (메타데이터 조회 포함)"
@@ -48,42 +23,66 @@ run = "uv run meridian classify"
 description = "원격 미디어 파일 분류 미리보기 (--dry-run)"
 run = "uv run meridian classify --dry-run"
 
+[tasks."deps:compile"]
+description = "pyproject.toml 기준 requirements.txt 동기화"
+run = "uv pip compile --upgrade pyproject.toml -o requirements.txt"
+
+[tasks.favorite]
+description = "즐겨찾기(token URL) 수동 수집"
+run = "uv run meridian favorite"
+
+[tasks.filter]
+description = "기존 토렌트 광고/정크 파일 제외"
+run = "uv run meridian filter"
+
+[tasks.label]
+description = "기존 토렌트 메이커 코드/배우 라벨 설정"
+run = "uv run meridian label"
+
+[tasks.pipeline]
+description = "전체 파이프라인 실행 (stop → filter → label → sync → tidy → classify → refresh → report)"
+run = "uv run meridian pipeline"
+
+[tasks."pipeline:dry"]
+description = "전체 파이프라인 미리보기 (--dry-run)"
+run = "uv run meridian pipeline --dry-run"
+
 [tasks.report]
 description = "디스크 용량, 잔존율 스냅샷 및 토렌트 상태 리포트"
 run = "uv run meridian report"
 
-[tasks.actor]
-description = "즐겨찾기 배우 및 별칭 관리 (meridian.db)"
-run = "uv run meridian actor"
-
-[tasks.studio]
-description = "등록 스튜디오/라벨 및 별칭 관리 (meridian.db)"
-run = "uv run meridian studio"
+[tasks.search]
+description = "키워드 검색 및 선별/자동 다운로드"
+run = "uv run meridian search"
 
 [tasks.setup]
 description = "Python 가상환경 및 의존성 동기화 (uv sync)"
 run = "uv sync"
 
-[tasks.test]
-description = "전체 단위 테스트 실행 (pytest)"
-run = "uv run pytest tests/ -v"
-
-[tasks.audit]
-description = "보안 정적 분석 및 의존성 취약점 점검 (bandit + pip-audit)"
-run = """
-(bandit -r src -ll || uvx bandit -r src -ll)
-(pip-audit -r requirements.txt || uvx pip-audit -r requirements.txt)
-"""
+[tasks."sops:decrypt"]
+description = "config/settings.json.sops → config/settings.json 복호화 복원"
+run = "sops --decrypt --input-type binary --output-type binary config/settings.json.sops > config/settings.json"
 
 [tasks."sops:encrypt"]
 description = "config/settings.json → config/settings.json.sops 암호화 갱신"
 run = "sops --encrypt --input-type binary --output-type binary config/settings.json > config/settings.json.sops"
 
-[tasks."sops:decrypt"]
-description = "config/settings.json.sops → config/settings.json 복호화 복원"
-run = "sops --decrypt --input-type binary --output-type binary config/settings.json.sops > config/settings.json"
+[tasks.studio]
+description = "등록 스튜디오/라벨 및 별칭 관리 (meridian.db)"
+run = "uv run meridian studio"
 
-[tasks."deps:compile"]
-description = "pyproject.toml 기준 requirements.txt 동기화"
-run = "uv pip compile --upgrade pyproject.toml -o requirements.txt"
+[tasks.sync]
+description = "Transmission 라벨 → Jellyfin 태그 동기화"
+run = "uv run meridian sync"
 
+[tasks.test]
+description = "전체 단위 테스트 실행 (pytest)"
+run = "uv run pytest tests/ -v"
+
+[tasks.tidy]
+description = "원격 정크 삭제, 폴더 Flatten, 파일명 정리"
+run = "uv run meridian tidy"
+
+[tasks.transmission]
+description = "전 소스 RSS 수집 및 Transmission RPC 전송"
+run = "uv run meridian transmission"
