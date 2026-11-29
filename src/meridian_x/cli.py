@@ -10,6 +10,9 @@ import sys
 from pathlib import Path
 from datetime import datetime
 
+from .core import load_config
+from .db import MeridianDB
+
 # 로그 디렉토리 설정
 LOG_DIR = Path(__file__).parent.parent.parent / "logs"
 LOG_DIR.mkdir(exist_ok=True)
@@ -205,7 +208,132 @@ def run_search(
 
 
 
+def _split_aliases(raw_aliases: list[str] | None) -> list[str]:
+    if not raw_aliases:
+        return []
+    result: list[str] = []
+    for item in raw_aliases:
+        for part in item.split(","):
+            val = part.strip()
+            if val and val not in result:
+                result.append(val)
+    return result
+
+
+def run_actor_cli(argv: list[str], db_path: str | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="meridian actor", description="즐겨찾기 배우 관리 (meridian.db)")
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    p_list = sub.add_parser("list", help="즐겨찾기 배우 목록 조회")
+    p_list.add_argument("--region", choices=["JPN", "WEST", "jpn", "west"], default=None)
+
+    p_add = sub.add_parser("add", help="즐겨찾기 배우 추가/갱신")
+    p_add.add_argument("name", help="배우 영문 표준명 (예: 'Kanna Seto')")
+    p_add.add_argument("--region", choices=["JPN", "WEST", "jpn", "west"], default=None)
+    p_add.add_argument("--alias", action="append", default=[], help="별칭 (쉼표 구분 또는 반복 지정 가능)")
+
+    p_rm = sub.add_parser("rm", help="즐겨찾기 배우 해제 (또는 --purge 삭제)")
+    p_rm.add_argument("name", help="배우 이름")
+    p_rm.add_argument("--purge", action="store_true", help="프로필 행까지 DB에서 완전 삭제")
+
+    args = parser.parse_args(argv)
+    db = MeridianDB(db_path=db_path)
+
+    if args.action == "list":
+        reg = args.region.upper() if args.region else None
+        rows = db.list_favorite_actors_detail(region=reg)
+        print(f"Favorite Actors ({len(rows)}):")
+        for r in rows:
+            alias_str = f"  aliases={r['aliases']}" if r.get("aliases") else ""
+            print(f"  [{r['region']}] {r['name']}{alias_str}")
+        return 0
+
+    if args.action == "add":
+        aliases = _split_aliases(args.alias)
+        try:
+            rec = db.add_favorite_actor(args.name, region=args.region, aliases=aliases)
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
+        print(f"Added favorite actor: [{rec['region']}] {rec['name']} (aliases={rec.get('aliases', [])})")
+        return 0
+
+    if args.action == "rm":
+        removed = db.remove_favorite_actor(args.name, purge=args.purge)
+        if not removed:
+            print(f"Actor not found: {args.name}", file=sys.stderr)
+            return 1
+        mode = "purged" if args.purge else "unmarked favorite"
+        print(f"Removed actor ({mode}): {args.name}")
+        return 0
+
+    return 0
+
+
+def run_studio_cli(argv: list[str], db_path: str | None = None) -> int:
+    parser = argparse.ArgumentParser(prog="meridian studio", description="등록 스튜디오/라벨 관리 (meridian.db)")
+    sub = parser.add_subparsers(dest="action", required=True)
+
+    p_list = sub.add_parser("list", help="등록 스튜디오 목록 조회")
+    p_list.add_argument("--region", choices=["JPN", "WEST", "jpn", "west"], default=None)
+
+    p_add = sub.add_parser("add", help="스튜디오 추가/갱신")
+    p_add.add_argument("name", help="스튜디오 대표 폴더명 (예: 'Vixen')")
+    p_add.add_argument("--region", required=True, choices=["JPN", "WEST", "jpn", "west"])
+    p_add.add_argument("--alias", action="append", default=[], help="별칭 (쉼표 구분 또는 반복 지정 가능)")
+    p_add.add_argument("--replace-aliases", action="store_true", help="기존 별칭에 병합하지 않고 덮어쓰기")
+
+    p_rm = sub.add_parser("rm", help="스튜디오 삭제")
+    p_rm.add_argument("name", help="스튜디오 이름")
+
+    args = parser.parse_args(argv)
+    db = MeridianDB(db_path=db_path)
+
+    if args.action == "list":
+        reg = args.region.upper() if args.region else None
+        rows = db.list_studios_detail(region=reg)
+        print(f"Studios ({len(rows)}):")
+        for r in rows:
+            print(f"  [{r['region']}] {r['name']}  aliases={r['aliases']}")
+        return 0
+
+    if args.action == "add":
+        aliases = _split_aliases(args.alias)
+        try:
+            rec = db.save_studio(
+                args.name,
+                region=args.region,
+                aliases=aliases,
+                merge_aliases=not args.replace_aliases,
+            )
+        except ValueError as e:
+            print(f"Error: {e}", file=sys.stderr)
+            return 2
+        print(f"Saved studio: [{rec['region']}] {rec['name']} (aliases={rec['aliases']})")
+        return 0
+
+    if args.action == "rm":
+        removed = db.remove_studio(args.name)
+        if not removed:
+            print(f"Studio not found: {args.name}", file=sys.stderr)
+            return 1
+        print(f"Removed studio: {args.name}")
+        return 0
+
+    return 0
+
+
 def main():
+    if len(sys.argv) > 1 and sys.argv[1] in ("actor", "studio"):
+        try:
+            cfg = load_config()
+            cfg_db_path = cfg.get("db_path")
+        except Exception:
+            cfg_db_path = None
+        if sys.argv[1] == "actor":
+            sys.exit(run_actor_cli(sys.argv[2:], db_path=cfg_db_path))
+        sys.exit(run_studio_cli(sys.argv[2:], db_path=cfg_db_path))
+
     parser = argparse.ArgumentParser(
         description="Meridian-X - 미디어 분류 및 수집 도구",
         formatter_class=argparse.RawDescriptionHelpFormatter,
@@ -219,6 +347,9 @@ Examples:
   %(prog)s transmission --dry-run  # 미리보기
   %(prog)s favorite                # 즐겨찾기(onejav token URL)만 수집
   %(prog)s favorite --dry-run      # 즐겨찾기 미리보기
+  %(prog)s actor list              # 즐겨찾기 배우 목록 조회 (meridian.db)
+  %(prog)s actor add "Kanna Seto" --region JPN --alias "瀬戸環奈"
+  %(prog)s studio list             # 등록 스튜디오 목록 조회 (meridian.db)
   %(prog)s filter                 # 기존 토렌트 파일 필터링 (광고 제외)
   %(prog)s label                  # 기존 토렌트에 메이커 코드 labels 설정
   %(prog)s sync                   # Transmission labels → Jellyfin Tags 동기화
@@ -235,7 +366,7 @@ Examples:
     
     parser.add_argument(
         "command",
-        choices=["classify", "favorite", "filter", "label", "pipeline", "report", "search", "sync", "tidy", "transmission"],
+        choices=["actor", "classify", "favorite", "filter", "label", "pipeline", "report", "search", "studio", "sync", "tidy", "transmission"],
         help="실행할 명령"
     )
 
