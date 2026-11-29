@@ -33,6 +33,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 ## Configuration
 
 - `pyproject.toml`: Python 3.12+, hatchling build, `meridian` console script.
+- `mise.toml`: 프로젝트 전체 CLI(`meridian` 12개) 및 개발·운영 태스크(`test`, `audit`, `sops:encrypt`, `sops:decrypt`, `deps:compile`) 진입점 (`mise tasks`로 조회).
 - `config/settings.json`: 메인 설정. gitignored. 최상위 `proxy`(gluetun HTTP proxy URL)는 전 소스 fetch 우회에 사용한다.
 - `config/settings.json.example`: 설정 템플릿.
 - `config/settings.json.sops`: sops+age 암호화 추적본.
@@ -54,6 +55,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 - **즐겨찾기 수집**: `meridian favorite` 서브커맨드는 `discover_favorite()` 보유 소스의 `favorite_url`(token URL)만 수동 수집하며 `transmission`(RSS) 수집과 분리돼 있다.
 - **원격 SSH 및 프록시 실행**: `meridian_x.remote` 모듈(`run_remote_ssh`, `fetch_remote_curl`, `get_proxies`, `fetch_via_proxy`, `download_via_proxy`, `fetch_via_flaresolverr`)이 원격 SSH 실행과 사이트 접속 우회를 일원화 관리한다. 소스 fetch는 `proxy(brla gluetun) → lt SSH curl → 직접` 순서로 시도한다.
 - **문서 구조**: README와 문서 구조는 `docs/README.md`의 Diátaxis 인덱스를 기준으로 유지한다.
+- **mise 태스크 동기화**: 프로젝트에서 사용하는 새 CLI 서브커맨드나 개발·운영 스크립트를 추가·변경하면 `mise.toml`의 `[tasks.*]`에도 반드시 함께 등록·갱신한다.
 
 ## Verification
 
