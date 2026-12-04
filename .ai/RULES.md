@@ -54,6 +54,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 - **West 메타데이터**: StashDB GraphQL API 조회 후 배우/스튜디오/태그를 Jellyfin 및 분류에 사용.
 - **화질 필터링 & 취향 스코어링**: RSS/검색 소스는 `is_fhd_or_higher()` 및 `deduplicate_releases()`로 FHD(1080p) 및 `WRB`/`XC`를 선별한 뒤, `run_transmission()`에서 전 소스 후보를 `score_taste()`(`retention_stats` 잔존 스냅샷 + 캐시 메타데이터 + 등록 배우/스튜디오/프리픽스)로 글로벌 정렬하고 `collection.scoring.min_score` 미만은 스킵한다. 단, 사용자 명시 조건인 `meridian favorite`는 필터·스코어링 없이 무조건 수집하며, `meridian search`(`--from-favorites` 포함)도 `min_score` 컷오프를 적용하지 않는다.
 - **즐겨찾기 수집 & 통합 검색**: `meridian favorite`는 `discover_favorite()` 보유 소스의 `favorite_url`(token URL)만 수동 수집하며 `transmission`(RSS) 수집과 분리돼 있다. 키워드 및 선호 배우·스튜디오 일괄 검색(`meridian search --from-favorites`, 영문명 우선·미매칭 시 별칭 폴백)은 `sources.jackett`(Torznab API)를 지원한다.
+- **Jackett primary/fallback**: `sources.jackett.url`(brla tailnet)이 primary, `fallback_url`(로컬)이 장애 시 대체다. 첫 호출에 `/health`를 `probe_timeout`(기본 `3.0`초)으로 1회 확인해 프로세스 내 고정(sticky)하고, 실행 중 연결 오류·`Timeout`·HTTP 5xx는 1회만 fallback 재시도한다. HTTP 4xx는 전환하지 않는다. `JACKETT_URL` 환경변수를 지정하면 probe·fallback 없이 그 URL만 단독 사용한다(로컬 테스트용).
 - **원격 SSH 및 프록시 실행**: `meridian_x.remote` 모듈(`run_remote_ssh`, `fetch_remote_curl`, `get_proxies`, `fetch_via_proxy`, `download_via_proxy`, `fetch_via_flaresolverr`)이 원격 SSH 실행과 사이트 접속 우회를 일원화 관리한다. 소스 fetch는 `proxy(brla gluetun) → lt SSH curl → 직접` 순서로 시도한다.
 - **문서 구조**: README와 문서 구조는 `docs/README.md`의 Diátaxis 인덱스를 기준으로 유지한다.
 - **mise 태스크 동기화**: 프로젝트에서 사용하는 새 CLI 서브커맨드나 개발·운영 스크립트를 추가·변경하면 `mise.toml`의 `[tasks.*]`에도 반드시 함께 등록·갱신한다.
@@ -77,6 +78,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 - FlareSolverr는 RSS를 Chromium XML viewer의 HTML-escape된 `<pre>`로 감싸 반환하므로 `html.unescape()` 후 파싱한다.
 - Surfshark exit 노드는 Singapore로 고정한다. Japan exit IP는 onejav가 503으로 거부한다.
 - 원격 curl 실패 시 `-s` 플래그가 에러를 삼켜 "empty output"처럼 보인다. 디버깅은 `curl -sS -v`로 한다(error 35 = TLS reset).
+- `.ts.net` 호스트는 tailnet 다운 시 DNS는 해석되지만 TCP connect가 hang된다. `requests`는 `timeout=(connect, read)` 튜플로 connect를 짧게(3초) 분리한다.
 - TorrentGalaxy(`torrentgalaxy.one` 및 미러)는 도메인 폐기/응답 불능으로 현재 `settings.json`에서 `enabled: false` 비활성 상태다(코드는 `/get-posts/category:<name>:format:json/` 기준으로 보존).
 - tidy shell script 테스트는 `_build_*_script()` 빌더를 로컬 `bash -c`로 검증한다.
 - macOS 기본 APFS는 case-insensitive일 수 있어 case-dup 테스트가 skip될 수 있다.

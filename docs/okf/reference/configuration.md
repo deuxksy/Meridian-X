@@ -61,8 +61,10 @@ Meridian-X의 설정 파일 구조, 필수/선택 키 및 보안 관리(SOPS 암
     },
     "jackett": {
       "enabled": false,
-      "url": "http://127.0.0.1:9117",
-      "api_key": "YOUR_JACKETT_API_KEY"
+      "url": "http://brla.bun-bull.ts.net:9117",
+      "fallback_url": "http://127.0.0.1:9117",
+      "api_key": "YOUR_JACKETT_API_KEY",
+      "probe_timeout": 3.0
     },
     "torrentgalaxy": {
       "enabled": false,
@@ -75,7 +77,7 @@ Meridian-X의 설정 파일 구조, 필수/선택 키 및 보안 관리(SOPS 암
 }
 ```
 
-> **Jackett 통합 검색**: `sources.jackett`는 Torznab API(`indexers/all`)를 통해 활성화된 공개 인덱서를 일괄 검색합니다(`meridian search --source jackett` 및 `meridian search --from-favorites` 전용). 정기 RSS 수집(`meridian transmission`) 대상에서 제외하려면 `"enabled": false`를 유지합니다.
+> **Jackett 통합 검색**: `sources.jackett`는 Torznab API(`indexers/all`)를 통해 활성화된 공개 인덱서를 일괄 검색합니다(`meridian search --source jackett` 및 `meridian search --from-favorites` 전용). 정기 RSS 수집(`meridian transmission`) 대상에서 제외하려면 `"enabled": false`를 유지합니다. `url`(primary, 예: `brla` tailnet) 장애 시 `fallback_url`(로컬)로 프로세스 내 자동 sticky 전환되며, `fallback_api_key`(선택, 미지정 시 `api_key` 공유)와 `probe_timeout`(기본 `3.0`초)을 지원합니다. 로컬 강제 테스트 시 `JACKETT_URL=http://127.0.0.1:9117 uv run meridian search "<query>" --source jackett --dry-run`을 사용합니다(지정 시 fallback 비활성).
 
 > **TorrentGalaxy 비활성화 안내**: `torrentgalaxy.one` 및 기존 미러 도메인이 폐기·응답 불능 상태이므로 현재 기본값은 `"enabled": false`입니다(코드상 `/get-posts/category:{name}:format:json/` JSON API 어댑터는 보존).
 

@@ -145,6 +145,17 @@ graph TD
 
 onejav는 추가로 사이트 전체에 Cloudflare JS challenge가 걸려 있어, brla의 FlareSolverr(gluetun egress 경유 Chromium)로 RSS·페이지를 받고 발급된 `cf_clearance` 쿠키와 User-Agent를 그대로 실어 gluetun 프록시에서 `.torrent`를 다운로드합니다. `cf_clearance`는 egress IP·UA에 바인딩되므로 FlareSolverr와 `proxy`는 같은 gluetun을 사용해야 합니다.
 
+### Jackett 통합 검색 (Primary/Fallback)
+
+`meridian search`의 통합 검색(`--source jackett`, `--from-favorites`)은 Jackett(Torznab API)을 거칩니다. primary는 `brla`의 상시 Jackett(tailnet, `gluetun`·`flaresolverr` 내부망 연동)이며, 장애 시 로컬 Jackett(`127.0.0.1:9117`)으로 자동 전환합니다. 첫 호출 시 `/health`를 `probe_timeout`(기본 3초)으로 확인해 프로세스 내 고정(sticky)하고, 실행 중 연결 오류·타임아웃·HTTP 5xx는 1회만 fallback 재시도합니다(HTTP 4xx는 비전환). 로컬 강제 테스트는 `JACKETT_URL` 환경변수로 fallback 없이 단독 호출합니다.
+
+```mermaid
+graph LR
+    CLI[Meridian-X CLI] -->|1. health probe - 3s| BRLA[Jackett - brla tailnet]
+    BRLA -->|2. 정상 시 Torznab 응답| CLI
+    CLI -.->|3. 장애 시 sticky fallback| LOCAL[Jackett - local 9117]
+```
+
 ---
 
 ## 8. 공통 설계
@@ -165,6 +176,7 @@ onejav는 추가로 사이트 전체에 Cloudflare JS challenge가 걸려 있어
 | 선호 배우·스튜디오 단일 원본 | 자주 변경되는 선호 배우·별칭·스튜디오를 `settings.json`에서 분리해 `data/meridian.db`로 관리 | [설정 명세](../reference/configuration.md) |
 | 설정 암호화 추적 | 평문 시크릿 유출 방지를 위해 `sops + age` 바이너리 암호화(`settings.json.sops`) 사용 | [SOPS 설정 초기화 및 암호화](../how-to/sops-configuration.md) |
 | 사이트 차단·챌린지 우회 | gluetun VPN 프록시와 동일 egress 기반 FlareSolverr를 결합해 ISP 차단 및 Cloudflare 우회 | 본 문서 §7 |
+| Jackett primary/fallback | brla 상시 Jackett를 primary로 두고 장애 시 로컬 Jackett로 sticky 전환해 대량 검색 누적 지연 방지 | 본 문서 §7 |
 | 통합 보안 스캔 | 정적 분석(Bandit), 의존성(pip-audit), 시크릿(Gitleaks), 파일시스템(Trivy) 스캔 자동화 | [보안 스캔 설계](./security-scan-design.md) |
 
 ## 10. 품질 요구사항

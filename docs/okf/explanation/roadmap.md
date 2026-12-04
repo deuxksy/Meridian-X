@@ -21,6 +21,8 @@ type: explanation
 | **v0.7** | ✅ Done | 엄격한 FHD/4K 화질 필터링, 안정 릴 그룹(WRB/XC) 우선순위 선별 & URL Resolver 독립 프로젝트(Vesper-X) 분리 | - |
 | **v0.9** | ✅ Done | OneJAV FlareSolverr 연동, 즐겨찾기(`meridian favorite`) 분리 & XDG `credentials.json` 지원 | `2026-11-14-onejav-favorite-and-cleanup` |
 | **v0.10** | ✅ Done | 잔존율 리포트(`retention_stats`), 메타데이터 캐시 연동 글로벌 취향 스코어링(`score_taste`), 영문 배우 표준화(`artist_aliases`) | `2026-11-25-taste-scoring-design` |
+| **v0.11** | ✅ Done | DB 기반 선호 배우·스튜디오 관리(`meridian actor`/`studio`), Python 3.14 전환 & Cloudflare D1 수동 동기화 | `2026-11-29-db-managed-favorites` |
+| **v0.12** | ✅ Done | Jackett Torznab 통합·즐겨찾기 일괄 검색(`--from-favorites`), `brla` primary + local sticky failover 및 `JACKETT_URL` override | `2026-12-03-jackett-favorites-search-design`<br>`2026-12-04-jackett-failover-design` |
 | **v1.0** | 🛠️ Planned | Dry-Run 상세 미리보기 강화 & Stalled 토렌트 자동 정리 | - |
 
 ---
@@ -89,6 +91,16 @@ type: explanation
 - [x] **실제 디스크 잔존율 리포트 (`report.py` / `db.py`)**: `download_history` 대비 원격 잔존율 산출 및 배우·스튜디오·JAV 프리픽스별 `retention_stats` DB 스냅샷 자동 적재
 - [x] **메타데이터 캐시 연동 글로벌 취향 스코어링 (`core.py` / `collect.py`)**: 전 소스 후보를 `score_taste()`로 글로벌 정렬하고 `collection.scoring.min_score` 미만 항목 자동 스킵
 - [x] **영문 배우 표준화 (`classify.artist_aliases`)**: JPN/WEST 배우 폴더명을 영문(`First Last`)으로 통일하고 한자·가나 표기를 별칭 매핑으로 통합 (`222 passed`)
+
+### 10. DB-Managed Favorites & D1 Sync (v0.11)
+
+- [x] **DB 단일 원본 관리 (`meridian actor` / `meridian studio`)**: 선호 배우·별칭·스튜디오를 `settings.json`에서 `data/meridian.db`로 이관
+- [x] **Cloudflare D1 동기화 (`mise run d1:push` / `d1:pull`)**: 다중 머신 환경 대비 `meridian.db` 수동 복제·복원 태스크 추가
+
+### 11. Jackett Unified Search & Failover (v0.12)
+
+- [x] **Jackett Torznab 통합 검색 (`sources/jackett.py`)**: `meridian search --source jackett` 및 선호 배우·스튜디오 일괄 검색(`--from-favorites`, 영문 우선·별칭 폴백) 지원
+- [x] **BRL-A Primary + Local Sticky Failover**: `brla` Jackett(`gluetun`·`flaresolverr` 내부망 연동)를 primary로 두고 `/health` 3초 probe + 프로세스 내 sticky fallback 및 `JACKETT_URL` 로컬 강제 테스트 지원 (`251 passed`)
 
 ---
 

@@ -16,8 +16,10 @@
     },
     "jackett": {
       "enabled": false,
-      "url": "http://127.0.0.1:9117",
-      "api_key": "YOUR_JACKETT_API_KEY"
+      "url": "http://brla.bun-bull.ts.net:9117",
+      "fallback_url": "http://127.0.0.1:9117",
+      "api_key": "YOUR_JACKETT_API_KEY",
+      "probe_timeout": 3.0
     },
     "sukebei": {
       "enabled": true,

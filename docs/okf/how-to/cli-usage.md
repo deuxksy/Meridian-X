@@ -62,6 +62,9 @@ uv run meridian search "Dakota Doll"
 uv run meridian search "MINAMO" --source sukebei
 uv run meridian search "MINAMO" --source jackett
 
+# 로컬 Jackett 강제 테스트 (fallback 비활성)
+JACKETT_URL=http://127.0.0.1:9117 uv run meridian search "MINAMO" --source jackett --dry-run
+
 # 자동 전체 수집 (요청 간격 3초 delay로 차단 방지)
 uv run meridian search "Dakota Doll" --auto --delay 3
 

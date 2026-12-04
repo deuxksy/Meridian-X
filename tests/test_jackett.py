@@ -1,8 +1,19 @@
 from unittest.mock import MagicMock, patch
 
+import pytest
+import requests
+
 from meridian_x.cli import build_favorite_queries
 from meridian_x.db import MeridianDB
-from meridian_x.sources.jackett import parse_torznab, resolve, search
+from meridian_x.sources.jackett import parse_torznab, reset_failover_state, resolve, search
+
+
+@pytest.fixture(autouse=True)
+def _reset_jackett_state(monkeypatch):
+    monkeypatch.delenv("JACKETT_URL", raising=False)
+    reset_failover_state()
+    yield
+    reset_failover_state()
 
 TORZNAB_XML = """<?xml version="1.0" encoding="UTF-8"?>
 <rss version="2.0" xmlns:torznab="http://torznab.com/schemas/2015/feed"><channel>
@@ -85,3 +96,205 @@ def test_run_search_favorites_fallback_to_alias(tmp_path, mocker):
     assert sent == 2
     called_queries = [c.args[0] for c in mock_src.search.call_args_list]
     assert called_queries == ["ActorA", "ActorB", "別名B"]
+
+
+def _ok_resp(text: str = TORZNAB_XML, status_code: int = 200):
+    resp = MagicMock(status_code=status_code, text=text)
+    resp.raise_for_status.return_value = None
+    return resp
+
+
+def _http_err_resp(status_code: int, url: str):
+    resp = MagicMock(status_code=status_code)
+    err = requests.HTTPError(f"{status_code} Error for url: {url}", response=resp)
+    resp.raise_for_status.side_effect = err
+    return resp
+
+
+def test_search_probes_primary_once_and_caches_healthy():
+    cfg = {
+        "sources": {
+            "jackett": {
+                "url": "http://brla:9117/",
+                "fallback_url": "http://127.0.0.1:9117",
+                "api_key": "K",
+                "probe_timeout": 2.5,
+            }
+        }
+    }
+    with patch("requests.get") as mock_get:
+        mock_get.side_effect = [_ok_resp('{"status":"OK"}'), _ok_resp(), _ok_resp()]
+        r1 = search("Q1", config=cfg)
+        r2 = search("Q2", config=cfg)
+
+    assert len(r1) == 1 and len(r2) == 1
+    assert mock_get.call_count == 3
+    assert mock_get.call_args_list[0].args[0] == "http://brla:9117/health"
+    assert mock_get.call_args_list[0].kwargs["timeout"] == 2.5
+    assert mock_get.call_args_list[1].args[0].startswith("http://brla:9117/api/v2.0/")
+    assert mock_get.call_args_list[2].args[0].startswith("http://brla:9117/api/v2.0/")
+
+
+def test_search_falls_back_sticky_when_health_fails():
+    cfg = {
+        "sources": {
+            "jackett": {
+                "url": "http://brla:9117",
+                "fallback_url": "http://127.0.0.1:9117",
+                "api_key": "K",
+            }
+        }
+    }
+    with patch("requests.get") as mock_get:
+        mock_get.side_effect = [requests.ConnectionError("tailnet down"), _ok_resp(), _ok_resp()]
+        r1 = search("Q1", config=cfg)
+        r2 = search("Q2", config=cfg)
+
+    assert len(r1) == 1 and len(r2) == 1
+    assert mock_get.call_count == 3
+    assert mock_get.call_args_list[0].args[0] == "http://brla:9117/health"
+    assert mock_get.call_args_list[1].args[0].startswith("http://127.0.0.1:9117/api/v2.0/")
+    assert mock_get.call_args_list[2].args[0].startswith("http://127.0.0.1:9117/api/v2.0/")
+
+
+def test_search_falls_back_on_runtime_5xx_or_connection_error():
+    cfg = {
+        "sources": {
+            "jackett": {
+                "url": "http://brla:9117",
+                "fallback_url": "http://127.0.0.1:9117",
+                "api_key": "K",
+            }
+        }
+    }
+    err_503 = _http_err_resp(503, "http://brla:9117/api/v2.0/indexers/all/results/torznab/api?apikey=K")
+    with patch("requests.get") as mock_get:
+        mock_get.side_effect = [_ok_resp('{"status":"OK"}'), err_503, _ok_resp(), _ok_resp()]
+        r1 = search("Q1", config=cfg)
+        r2 = search("Q2", config=cfg)
+
+    assert len(r1) == 1 and len(r2) == 1
+    assert mock_get.call_count == 4
+    assert mock_get.call_args_list[1].args[0].startswith("http://brla:9117/api/v2.0/")
+    assert mock_get.call_args_list[2].args[0].startswith("http://127.0.0.1:9117/api/v2.0/")
+    assert mock_get.call_args_list[3].args[0].startswith("http://127.0.0.1:9117/api/v2.0/")
+
+
+def test_search_does_not_fallback_on_401_and_redacts_api_key(caplog):
+    secret_key = "SUPER_SECRET_KEY_12345"
+    cfg = {
+        "sources": {
+            "jackett": {
+                "url": "http://brla:9117",
+                "fallback_url": "http://127.0.0.1:9117",
+                "api_key": secret_key,
+            }
+        }
+    }
+    err_401 = _http_err_resp(
+        401,
+        f"http://brla:9117/api/v2.0/indexers/all/results/torznab/api?apikey={secret_key}&q=test",
+    )
+    with patch("requests.get") as mock_get, caplog.at_level("WARNING"):
+        mock_get.side_effect = [_ok_resp('{"status":"OK"}'), err_401]
+        results = search("Q1", config=cfg)
+
+    assert results == []
+    assert mock_get.call_count == 2
+    assert secret_key not in caplog.text
+
+
+def test_search_uses_fallback_api_key_when_configured():
+    cfg_sep = {
+        "sources": {
+            "jackett": {
+                "url": "http://brla:9117",
+                "fallback_url": "http://127.0.0.1:9117",
+                "api_key": "PRIMARY_KEY",
+                "fallback_api_key": "LOCAL_KEY",
+            }
+        }
+    }
+    with patch("requests.get") as mock_get:
+        mock_get.side_effect = [_ok_resp("bad", status_code=503), _ok_resp()]
+        results = search("Q1", config=cfg_sep)
+
+    assert len(results) == 1
+    assert mock_get.call_args_list[1].kwargs["params"]["apikey"] == "LOCAL_KEY"
+
+    reset_failover_state()
+    cfg_shared = {
+        "sources": {
+            "jackett": {
+                "url": "http://brla:9117",
+                "fallback_url": "http://127.0.0.1:9117",
+                "api_key": "SHARED_KEY",
+            }
+        }
+    }
+    with patch("requests.get") as mock_get:
+        mock_get.side_effect = [requests.Timeout("timeout"), _ok_resp()]
+        results = search("Q1", config=cfg_shared)
+
+    assert len(results) == 1
+    assert mock_get.call_args_list[1].kwargs["params"]["apikey"] == "SHARED_KEY"
+
+
+def test_search_env_override_disables_fallback(monkeypatch):
+    monkeypatch.setenv("JACKETT_URL", "http://127.0.0.1:9117/")
+    cfg = {
+        "sources": {
+            "jackett": {
+                "url": "http://brla:9117",
+                "fallback_url": "http://other:9117",
+                "api_key": "K",
+            }
+        }
+    }
+    with patch("requests.get") as mock_get:
+        mock_get.side_effect = requests.ConnectionError("local down")
+        results = search("Q1", config=cfg)
+
+    assert results == []
+    assert mock_get.call_count == 1
+    assert mock_get.call_args.args[0] == "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/api"
+
+
+def test_search_env_override_uses_fallback_api_key_when_matching_fallback_url(monkeypatch):
+    monkeypatch.setenv("JACKETT_URL", "http://127.0.0.1:9117/")
+    cfg = {
+        "sources": {
+            "jackett": {
+                "url": "http://brla:9117",
+                "fallback_url": "http://127.0.0.1:9117",
+                "api_key": "PRIMARY_KEY",
+                "fallback_api_key": "LOCAL_KEY",
+            }
+        }
+    }
+    with patch("requests.get") as mock_get:
+        mock_get.return_value = _ok_resp()
+        results = search("Q1", config=cfg)
+
+    assert len(results) == 1
+    assert mock_get.call_count == 1
+    assert mock_get.call_args.kwargs["params"]["apikey"] == "LOCAL_KEY"
+
+
+def test_search_skips_probe_when_fallback_same_as_primary():
+    cfg = {
+        "sources": {
+            "jackett": {
+                "url": "http://127.0.0.1:9117/",
+                "fallback_url": "http://127.0.0.1:9117",
+                "api_key": "K",
+            }
+        }
+    }
+    with patch("requests.get") as mock_get:
+        mock_get.return_value = _ok_resp()
+        results = search("Q1", config=cfg)
+
+    assert len(results) == 1
+    assert mock_get.call_count == 1
+    assert mock_get.call_args.args[0] == "http://127.0.0.1:9117/api/v2.0/indexers/all/results/torznab/api"
