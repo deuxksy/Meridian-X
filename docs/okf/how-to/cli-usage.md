@@ -58,11 +58,16 @@ uv run meridian favorite --dry-run   # 미리보기
 # 대화형 모드: 번호 선택식 수집 (1080p 및 WRB/XC 릴 우선 정렬)
 uv run meridian search "Dakota Doll"
 
-# Sukebei JAV 검색
+# Sukebei 또는 Jackett 통합 검색
 uv run meridian search "MINAMO" --source sukebei
+uv run meridian search "MINAMO" --source jackett
 
 # 자동 전체 수집 (요청 간격 3초 delay로 차단 방지)
 uv run meridian search "Dakota Doll" --auto --delay 3
+
+# 등록된 선호 배우·스튜디오 일괄 검색 (Jackett 기본, 영문 우선·별칭 폴백)
+uv run meridian search --from-favorites --dry-run
+uv run meridian search --from-favorites --max-downloads 30
 ```
 
 ---

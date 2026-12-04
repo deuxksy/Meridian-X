@@ -314,6 +314,7 @@ def run_favorite(dry_run: bool = False) -> None:
             "remote": config.get("remote", {}),
             "classify": config.get("classify", {}),
             "genres": config.get("genres", {}),
+            "scoring": {"enabled": False},  # 즐겨찾기는 스코어링/컷오프 없이 무조건 수집
         }
 
         try:

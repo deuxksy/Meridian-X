@@ -18,9 +18,9 @@ sops --encrypt --input-type binary --output-type binary config/settings.json > c
 # Tests
 uv run pytest tests/ -v
 
-# Security / Static Analysis (CI 동일)
-bandit -r src -ll
-pip-audit -r requirements.txt
+# Security / Static Analysis (CI 동일; mise run audit 동일)
+uvx bandit -r src -ll
+uvx pip-audit -r requirements.txt
 
 # 의존성 업그레이드 시 requirements.txt 동기화 (CI pip-audit / Dependabot 스캔 대상)
 uv pip compile --upgrade pyproject.toml -o requirements.txt
@@ -28,16 +28,17 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 
 ## Architecture
 
-프로젝트 구조는 `README.md` 또는 [아키텍처 & 워크플로우](../docs/okf/explanation/architecture-and-workflow.md) 참조.
+프로젝트 구조는 `README.md` 또는 `docs/okf/explanation/architecture-and-workflow.md`([아키텍처 & 워크플로우](../docs/okf/explanation/architecture-and-workflow.md)) 참조.
 
 ## Configuration
 
 - `pyproject.toml`: Python 3.14+, hatchling build, `meridian` console script.
-- `mise.toml`: 프로젝트 전체 CLI(`meridian` 12개) 및 개발·운영 태스크(`test`, `audit`, `sops:encrypt`, `sops:decrypt`, `deps:compile`) 진입점 (`mise tasks`로 조회).
+- `mise.toml`: 프로젝트 전체 CLI(`meridian` 12개) 및 개발·운영 태스크(`setup`, `test`, `audit`, `*:dry`, `sops:encrypt`, `sops:decrypt`, `deps:compile`, `d1:list`, `d1:pull`, `d1:push`) 진입점 (`mise tasks`로 조회).
 - `config/settings.json`: 메인 설정. gitignored. 최상위 `proxy`(gluetun HTTP proxy URL)는 전 소스 fetch 우회에 사용한다.
 - `config/settings.json.example`: 설정 템플릿.
 - `config/settings.json.sops`: sops+age 암호화 추적본.
 - `~/.config/meridian-x/credentials.json`: 선택 사용자 인증 override (XDG). `load_config()`가 deep merge로 우선 적용한다.
+- `~/.config/meridian-x/d1-sync.toml`: 선택 Cloudflare D1 백업/복원 설정 (`mise run d1:push` / `d1:pull`에서 사용).
 - `.env`: 선택 환경변수. gitignored. API key/토큰 평문 커밋 금지.
 - `data/meridian.db`: SQLite 저장소. `download_history`, `jav_metadata`, `west_metadata`, `actresses` (`is_favorite` 즐겨찾기·`aliases` 별칭 포함), `studios` (등록 스튜디오/라벨·`aliases`), `retention_stats` 테이블 사용. 선호 배우·별칭·스튜디오는 `settings.json`이 아닌 `meridian.db`가 단일 원본이며 `meridian actor` / `meridian studio` CLI로 관리한다.
 - 메타데이터 조회는 `db_path`가 없으면 `data/jav_metadata_cache.db`와 `data/stashdb_metadata_cache.db`를 사용한다. 캐시 경로 설정에 따라 경로가 달라질 수 있다.
@@ -51,8 +52,8 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 - **tidy → classify 순서 유지**: tidy가 루트 단일·다중 영상 폴더와 `FC2/` 내 미지정 하위 폴더를 평탄화 및 광고 접두사 정리한 뒤, classify가 배우/스튜디오/장르/JPN/FC2/West로 분류한다(유효 영상 없는 빈·소용량 폴더는 이동 제외). 배우 폴더명은 영문(`First Last`)을 표준으로 하고 선호 배우·한자/가나 별칭(`actresses.is_favorite`, `aliases`) 및 스튜디오(`studios`)는 `data/meridian.db`에서 조회한다.
 - **JAV 메타데이터**: JavBus/Jav321 → OneJAV 순서로 필드 단위 병합 후 DB 캐시 (FC2 제외).
 - **West 메타데이터**: StashDB GraphQL API 조회 후 배우/스튜디오/태그를 Jellyfin 및 분류에 사용.
-- **화질 필터링 & 취향 스코어링**: 모든 미디어 소스는 `is_fhd_or_higher()` 및 `deduplicate_releases()`로 FHD(1080p) 및 `WRB`/`XC`를 선별한 뒤, `run_transmission()`에서 전 소스 후보를 `score_taste()`(`retention_stats` 잔존 스냅샷 + 캐시 메타데이터 + 등록 배우/스튜디오/프리픽스)로 글로벌 정렬하고 `collection.scoring.min_score` 미만은 스킵한다. 단, `meridian favorite`는 필터·스코어링 없이 무조건 수집한다.
-- **즐겨찾기 수집**: `meridian favorite` 서브커맨드는 `discover_favorite()` 보유 소스의 `favorite_url`(token URL)만 수동 수집하며 `transmission`(RSS) 수집과 분리돼 있다.
+- **화질 필터링 & 취향 스코어링**: RSS/검색 소스는 `is_fhd_or_higher()` 및 `deduplicate_releases()`로 FHD(1080p) 및 `WRB`/`XC`를 선별한 뒤, `run_transmission()`에서 전 소스 후보를 `score_taste()`(`retention_stats` 잔존 스냅샷 + 캐시 메타데이터 + 등록 배우/스튜디오/프리픽스)로 글로벌 정렬하고 `collection.scoring.min_score` 미만은 스킵한다. 단, 사용자 명시 조건인 `meridian favorite`는 필터·스코어링 없이 무조건 수집하며, `meridian search`(`--from-favorites` 포함)도 `min_score` 컷오프를 적용하지 않는다.
+- **즐겨찾기 수집 & 통합 검색**: `meridian favorite`는 `discover_favorite()` 보유 소스의 `favorite_url`(token URL)만 수동 수집하며 `transmission`(RSS) 수집과 분리돼 있다. 키워드 및 선호 배우·스튜디오 일괄 검색(`meridian search --from-favorites`, 영문명 우선·미매칭 시 별칭 폴백)은 `sources.jackett`(Torznab API)를 지원한다.
 - **원격 SSH 및 프록시 실행**: `meridian_x.remote` 모듈(`run_remote_ssh`, `fetch_remote_curl`, `get_proxies`, `fetch_via_proxy`, `download_via_proxy`, `fetch_via_flaresolverr`)이 원격 SSH 실행과 사이트 접속 우회를 일원화 관리한다. 소스 fetch는 `proxy(brla gluetun) → lt SSH curl → 직접` 순서로 시도한다.
 - **문서 구조**: README와 문서 구조는 `docs/README.md`의 Diátaxis 인덱스를 기준으로 유지한다.
 - **mise 태스크 동기화**: 프로젝트에서 사용하는 새 CLI 서브커맨드나 개발·운영 스크립트를 추가·변경하면 `mise.toml`의 `[tasks.*]`에도 반드시 함께 등록·갱신한다.
@@ -60,7 +61,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 ## Verification
 
 - 변경 후 우선 관련 테스트를 좁게 실행하고, 필요하면 전체 회귀를 실행한다.
-- 원격/외부 시스템 변경(`transmission`, `favorite`, `tidy`, `classify`, `pipeline` 등) 전에는 가능한 `--dry-run`을 먼저 사용하며, 승인 프롬프트가 없는 비대화형(headless) 실행에서는 `--dry-run` 결과만 제시하고 실제 실행은 사용자 명령을 기다린다.
+- 원격/외부 시스템 변경(`transmission`, `favorite`, `search`, `tidy`, `classify`, `pipeline` 등) 전에는 가능한 `--dry-run`을 먼저 사용하며, 승인 프롬프트가 없는 비대화형(headless) 실행에서는 `--dry-run` 결과만 제시하고 실제 실행은 사용자 명령을 기다린다.
 
 ## Gotchas
 
@@ -82,4 +83,4 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 
 ## Roadmap
 
-향후 계획: [ROADMAP.md](../docs/okf/explanation/roadmap.md)
+향후 계획: `docs/okf/explanation/roadmap.md` ([ROADMAP.md](../docs/okf/explanation/roadmap.md))

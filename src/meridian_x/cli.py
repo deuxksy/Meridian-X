@@ -207,6 +207,112 @@ def run_search(
     return added_count
 
 
+def build_favorite_queries(db: MeridianDB) -> list[tuple[str, list[str]]]:
+    """즐겨찾기 배우/스튜디오 → (기본 검색어, 폴백 별칭 목록). 배우는 영문명 우선, 별칭은 폴백."""
+    queries: list[tuple[str, list[str]]] = []
+    for name, aliases in db.get_favorite_actor_aliases().items():
+        queries.append((name, list(aliases)))
+    for name in db.get_studios():
+        queries.append((name, []))
+    return queries
+
+
+def run_search_favorites(
+    source: str = "jackett",
+    delay: float = 5.0,
+    dry_run: bool = False,
+    per_query: int = 10,
+    max_downloads: int = 30,
+) -> int:
+    """즐겨찾기 배우/스튜디오를 source로 검색해 점수순으로 Transmission에 전송 (min_score 컷오프 없음)."""
+    import time
+    from .core import (
+        load_config, deduplicate_releases, is_fhd_or_higher, score_taste, _norm_key,
+    )
+    from .transmission import TransmissionClient
+    from .sources import SOURCES
+
+    config = load_config()
+    if source not in SOURCES or not hasattr(SOURCES[source], "search"):
+        logger.error(f"Search not supported for source '{source}'")
+        return 0
+    src_module = SOURCES[source]
+
+    db = MeridianDB(db_path=config.get("db_path"))
+    queries = build_favorite_queries(db)
+    logger.info(f"=== Favorites Search: {len(queries)} queries, source='{source}' ===")
+
+    def _search_matched(q: str) -> tuple[list[dict], list[dict]]:
+        items = src_module.search(q, category="", config=config)
+        norm_q = _norm_key(q)
+        hits = [
+            i for i in items
+            if is_fhd_or_higher(i["title"])
+            and norm_q and norm_q in _norm_key(i["title"])
+            and not db.is_downloaded(i["id"])
+        ]
+        return items, hits
+
+    found: dict[str, dict] = {}
+    for idx, (primary, fallbacks) in enumerate(queries, 1):
+        items, hits = _search_matched(primary)
+        logger.info(f"[{idx}/{len(queries)}] '{primary}': {len(items)} results, {len(hits)} matched")
+
+        if not hits and fallbacks:
+            for alias in fallbacks:
+                if delay > 0:
+                    time.sleep(delay)
+                items, hits = _search_matched(alias)
+                logger.info(f"[{idx}/{len(queries)}] fallback '{alias}': {len(items)} results, {len(hits)} matched")
+                if hits:
+                    break
+
+        hits.sort(key=lambda i: i.get("seeders", 0), reverse=True)
+        for item in hits[:per_query]:
+            found.setdefault(item["id"], item)
+        if idx < len(queries) and delay > 0:
+            time.sleep(delay)
+
+    candidates = deduplicate_releases(list(found.values()))
+    retention = db.get_retention_stats()
+    scored = sorted(
+        ((score_taste(i, config, retention)[0], i) for i in candidates),
+        key=lambda t: t[0], reverse=True,
+    )
+    logger.info(f"Candidates: {len(scored)} (sending top {max_downloads})")
+    scored = scored[:max_downloads]
+
+    tx_config = config.get("transmission", {})
+    client = None
+    if not dry_run and tx_config.get("rpc_url"):
+        client = TransmissionClient(
+            rpc_url=tx_config["rpc_url"],
+            user=tx_config.get("rpc_user"),
+            password=tx_config.get("rpc_password"),
+            timeout=tx_config.get("timeout", 30),
+        )
+
+    sent = 0
+    for score, item in scored:
+        magnet = (src_module.resolve(item, config) or {}).get("data")
+        if not magnet:
+            continue
+        if dry_run:
+            logger.info(f"  [Dry-run] [{score:.1f}] {item['title']} ({item.get('indexer', '')}, S:{item.get('seeders', 0)})")
+            sent += 1
+            continue
+        if client and client.add_magnet(
+            magnet,
+            download_dir=tx_config.get("download_dir"),
+            filters=tx_config.get("filters", {}),
+        ):
+            db.add_download_history([item["id"]])
+            logger.info(f"  [Sent] [{score:.1f}] {item['title']}")
+            sent += 1
+    logger.info(f"=== Favorites Search Completed ({sent} sent) ===")
+    return sent
+
+
 
 def _split_aliases(raw_aliases: list[str] | None) -> list[str]:
     if not raw_aliases:
@@ -400,7 +506,7 @@ Examples:
         "--source",
         type=str,
         default=None,
-        help="수집/검색 source 지정. transmission: onejav, xxxclub, sukebei, torrentgalaxy/tgx (미지정 시 전체). search: xxxclub, sukebei, torrentgalaxy/tgx (기본: xxxclub)"
+        help="수집/검색 source 지정. transmission: onejav, xxxclub, sukebei, torrentgalaxy/tgx (미지정 시 전체). search: xxxclub, sukebei, torrentgalaxy/tgx, jackett (기본: xxxclub)"
     )
 
     parser.add_argument(
@@ -422,6 +528,12 @@ Examples:
         type=str,
         default=None,
         help="검색 카테고리 (기본: xxxclub은 1080p, sukebei는 2_2, torrentgalaxy/tgx는 42)"
+    )
+
+    parser.add_argument(
+        "--from-favorites",
+        action="store_true",
+        help="즐겨찾기 배우/스튜디오 일괄 검색 후 점수순 전송 (search 전용, 기본 source: jackett)"
     )
 
     parser.add_argument(
@@ -643,6 +755,14 @@ Examples:
 
     elif args.command == "search":
         query = args.query or args.query_pos
+        if args.from_favorites:
+            run_search_favorites(
+                source=args.source or "jackett",
+                delay=args.delay,
+                dry_run=args.dry_run,
+                max_downloads=args.max_downloads,
+            )
+            return
         if not query:
             logger.error("Query is required for search command (e.g. meridian search 'MINAMO' or --query 'MINAMO')")
             sys.exit(1)

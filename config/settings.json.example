@@ -14,6 +14,11 @@
       "rss_url": "https://xxxclub.to/feed/1080p.FullHD.xml",
       "selective_only": true
     },
+    "jackett": {
+      "enabled": false,
+      "url": "http://127.0.0.1:9117",
+      "api_key": "YOUR_JACKETT_API_KEY"
+    },
     "sukebei": {
       "enabled": true,
       "base_url": "https://sukebei.nyaa.si",
