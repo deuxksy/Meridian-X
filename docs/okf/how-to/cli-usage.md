@@ -85,6 +85,10 @@ mise run prune
 
 # 토렌트·부분 파일 삭제, 이력에 pruned 표시
 mise run prune:apply
+
+# 직접 지운 작품처럼 파일이 없는 완료 토렌트: Transmission에서만 제거, 이력 유지
+mise run prune:missing
+mise run prune:missing:apply
 ```
 
 첫 실행은 나중에 비교할 기준점(받은 바이트)만 기록하고, 무진행 판정은 하루 뒤 실행부터 적용됩니다. 시더 0 판정은 연결된 피어가 없을 때만 대기 중인 토렌트에도 바로 적용됩니다(10분 유예). 일시 정지했거나 대기 중인 토렌트는 무진행 판정 대상이 아닙니다.

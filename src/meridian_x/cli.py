@@ -538,6 +538,12 @@ Examples:
     )
 
     parser.add_argument(
+        "--missing-data",
+        action="store_true",
+        help="prune: 완료됐는데 디스크에 파일이 없는 토렌트도 대상에 포함 (Transmission에서만 제거, 이력 유지)"
+    )
+
+    parser.add_argument(
         "--from-favorites",
         action="store_true",
         help="즐겨찾기 배우/스튜디오 일괄 검색 후 점수순 전송 (search 전용, Jackett)"
@@ -767,6 +773,7 @@ Examples:
             min_progress=args.min_progress,
             apply=args.apply and not args.dry_run,
             keep_data=args.keep_data,
+            missing_data=args.missing_data,
         )
 
     elif args.command == "search":

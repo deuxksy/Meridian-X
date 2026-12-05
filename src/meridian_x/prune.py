@@ -4,10 +4,12 @@
 이력에는 pruned 표시를 남겨 다시 수집되게 한다.
 """
 import logging
+import os
 from datetime import datetime, timedelta, timezone
 
 from .core import load_config
 from .db import MeridianDB
+from .remote import run_remote_ssh
 from .transmission import TransmissionClient
 
 logger = logging.getLogger(__name__)
@@ -115,19 +117,97 @@ def classify_torrents(
     }
 
 
+def _existing_basenames(remote: dict) -> set[str]:
+    """라이브러리 트리에 실제로 있는 파일 이름 집합 (SSH)."""
+    if not remote.get("host") or not remote.get("path"):
+        return set()
+    res = run_remote_ssh(
+        host=remote["host"],
+        command=f'find "{remote["path"]}" -type f -printf "%f\\n"',
+        user=remote.get("user"),
+        timeout=120,
+    )
+    return {line.strip() for line in (res.stdout or "").splitlines() if line.strip()}
+
+
+def _clean_prefix(name: str, prefixes) -> str:
+    lowered = name.lower()
+    for prefix in prefixes:
+        if lowered.startswith(str(prefix).lower()):
+            return name[len(prefix):]
+    return name
+
+
+def find_missing_data(client, existing: set[str], prefixes=()) -> list[dict]:
+    """완료됐는데 가장 큰 파일이 라이브러리 어디에도 없는 토렌트.
+
+    tidy·classify로 파일이 옮겨져도 이름은 유지되므로 경로가 아닌 파일 이름으로 존재를 확인한다.
+    tidy가 광고 접두사를 떼서 이름이 바뀐 경우(clean_prefixes)도 있는 파일로 본다.
+    """
+    rows = []
+    for torrent in client.list_torrents():
+        if not torrent.fields.get("isFinished"):
+            continue
+        files = sorted(torrent.get_files(), key=lambda f: f.size or 0, reverse=True)
+        if not files:
+            continue
+        largest = os.path.basename(files[0].name or "")
+        cleaned = _clean_prefix(largest, prefixes)
+        if largest and largest not in existing and cleaned not in existing:
+            rows.append({
+                "infohash": torrent.info_hash,
+                "torrent_id": torrent.id,
+                "name": torrent.name,
+                "file": largest,
+            })
+    return rows
+
+
+def run_missing_data(client, config: dict, apply: bool = False) -> dict:
+    """전용 모드: 파일 없는 완료 토렌트를 Transmission에서만 제거한다 (멈춘 토렌트 판정은 하지 않음)."""
+    prefixes = (config.get("classify", {}) or {}).get("clean_prefixes", []) or []
+    missing = find_missing_data(client, _existing_basenames(config.get("remote", {})), prefixes)
+    logger.info(f"=== Prune (missing data): 완료됐으나 파일 없음 {len(missing)}개, Transmission에서만 제거·이력 유지 ===")
+    for idx, m in enumerate(missing, 1):
+        logger.info(f"  M{idx:3d}. {m['name']}  (파일 없음: {m['file']})")
+
+    removed = failed = 0
+    for m in missing if apply else []:
+        try:
+            client.remove_torrent(m["torrent_id"], delete_data=False)
+        except Exception as e:
+            failed += 1
+            logger.error(f"  [Failed] {m['name']}: {type(e).__name__}")
+            continue
+        removed += 1
+        logger.info(f"  [Removed from Transmission] {m['name']} (이력 유지)")
+    if not apply:
+        logger.info("(dry-run) --apply 로 Transmission에서 제거합니다 (파일·이력은 건드리지 않음).")
+    logger.info(f"=== Prune Completed (missing-data removed {removed}, failed {failed}) ===")
+    return {
+        "candidates": [], "observing": 0, "new_baseline": 0, "waiting": 0,
+        "removed": 0, "failed": failed, "marked": 0,
+        "missing": missing, "removed_missing": removed,
+    }
+
+
 def run_prune(
     days: float = DEFAULT_DAYS,
     min_progress: float = DEFAULT_MIN_PROGRESS,
     apply: bool = False,
     keep_data: bool = False,
+    missing_data: bool = False,
 ) -> dict:
-    tx_config = load_config().get("transmission", {})
+    config = load_config()
+    tx_config = config.get("transmission", {})
     client = TransmissionClient(
         rpc_url=tx_config["rpc_url"],
         user=tx_config.get("rpc_user"),
         password=tx_config.get("rpc_password"),
         timeout=tx_config.get("timeout", 30),
     )
+    if missing_data:
+        return run_missing_data(client, config, apply)
     db = MeridianDB()
 
     now = _now()
@@ -170,8 +250,14 @@ def run_prune(
     else:
         logger.info("(dry-run) --apply 로 삭제합니다.")
 
+    missing: list[dict] = []
+    removed_missing = 0
+
     unlinked = removed - marked
-    logger.info(f"=== Prune Completed (removed {removed}, failed {failed}, history marked {marked}, unlinked {unlinked}) ===")
+    logger.info(
+        f"=== Prune Completed (removed {removed}, failed {failed}, history marked {marked}, "
+        f"unlinked {unlinked}, missing-data removed {removed_missing}) ==="
+    )
     return {
         "candidates": candidates,
         "observing": result["observing"],
@@ -180,4 +266,6 @@ def run_prune(
         "removed": removed,
         "failed": failed,
         "marked": marked,
+        "missing": missing,
+        "removed_missing": removed_missing,
     }

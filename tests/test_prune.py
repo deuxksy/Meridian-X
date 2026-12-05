@@ -173,3 +173,67 @@ def test_run_prune_marks_history_when_removal_timed_out_after_deleting(mocker):
     result = run_prune(apply=True)
     db.mark_pruned_by_infohash.assert_called_once_with("dead")
     assert result["removed"] == 1 and result["failed"] == 0
+
+
+def done_torrent(infohash, filename, size=1000):
+    t = MagicMock()
+    t.info_hash, t.name, t.id = infohash, f"done-{infohash}", abs(hash(infohash)) % 1000
+    t.fields = {"isFinished": True}
+    t.get_files.return_value = [SimpleNamespace(name=filename, size=size)]
+    return t
+
+
+def test_missing_data_reports_finished_torrents_whose_largest_file_is_gone(mocker):
+    gone, kept = done_torrent("gone", "Release/moved-away.mp4"), done_torrent("kept", "still-here.mp4")
+    db, tx = _env(mocker, [gone, kept])
+    mocker.patch("meridian_x.prune._existing_basenames", return_value={"still-here.mp4"})
+    result = run_prune(missing_data=True)
+    assert [m["name"] for m in result["missing"]] == ["done-gone"]
+    assert result["candidates"] == []
+    tx.remove_torrent.assert_not_called()
+
+
+def test_missing_data_apply_removes_from_transmission_only(mocker):
+    gone = done_torrent("gone", "x.mp4")
+    db, tx = _env(mocker, [gone])
+    mocker.patch("meridian_x.prune._existing_basenames", return_value=set())
+    result = run_prune(missing_data=True, apply=True)
+    tx.remove_torrent.assert_called_once_with(gone.id, delete_data=False)
+    db.mark_pruned_by_infohash.assert_not_called()
+    db.delete_torrent_snapshots.assert_not_called()
+    assert result["removed_missing"] == 1
+
+
+def test_missing_data_disabled_by_default(mocker):
+    gone = done_torrent("gone", "x.mp4")
+    db, tx = _env(mocker, [gone])
+    spy = mocker.patch("meridian_x.prune._existing_basenames")
+    result = run_prune(apply=True)
+    spy.assert_not_called()
+    tx.remove_torrent.assert_not_called()
+    assert result["missing"] == [] and result["removed_missing"] == 0
+
+
+def test_missing_data_ignores_files_renamed_by_ad_prefix_cleanup(mocker):
+    renamed = done_torrent("renamed", "folder/4k688.com@MUFR-010.mp4")
+    db, tx = _env(mocker, [renamed])
+    mocker.patch("meridian_x.prune._existing_basenames", return_value={"MUFR-010.mp4"})
+    mocker.patch("meridian_x.prune.load_config", return_value={
+        "transmission": {"rpc_url": "http://tx/transmission/rpc"},
+        "classify": {"clean_prefixes": ["4k688.com@", "hhd800.com@"]},
+    })
+    result = run_prune(missing_data=True, apply=True)
+    assert result["missing"] == []
+    tx.remove_torrent.assert_not_called()
+
+
+def test_missing_data_mode_leaves_stalled_candidates_untouched(mocker):
+    stalled = torrent("stalled", seeders=0)
+    gone = done_torrent("gone", "x.mp4")
+    db, tx = _env(mocker, [stalled, gone])
+    mocker.patch("meridian_x.prune._existing_basenames", return_value=set())
+    result = run_prune(missing_data=True, apply=True)
+    assert [c["infohash"] for c in result["candidates"]] == []
+    tx.remove_torrent.assert_called_once_with(gone.id, delete_data=False)
+    db.mark_pruned_by_infohash.assert_not_called()
+    db.upsert_torrent_snapshots.assert_not_called()

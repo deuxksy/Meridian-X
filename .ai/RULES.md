@@ -33,7 +33,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 ## Configuration
 
 - `pyproject.toml`: Python 3.14+, hatchling build, `meridian` console script.
-- `mise.toml`: 프로젝트 전체 CLI(`meridian` 13개) 및 개발·운영 태스크(`setup`, `test`, `audit`, `*:dry`, `prune`, `prune:apply`, `sops:encrypt`, `sops:decrypt`, `deps:compile`, `d1:list`, `d1:pull`, `d1:push`) 진입점 (`mise tasks`로 조회).
+- `mise.toml`: 프로젝트 전체 CLI(`meridian` 13개) 및 개발·운영 태스크(`setup`, `test`, `audit`, `actor:*`, `studio:*`, `*:dry`, `prune`, `prune:apply`, `sops:encrypt`, `sops:decrypt`, `deps:compile`, `d1:list`, `d1:pull`, `d1:push`) 진입점 (`mise tasks`로 조회).
 - `config/settings.json`: 메인 설정. gitignored. 최상위 `proxy`(gluetun HTTP proxy URL)는 전 소스 fetch 우회에 사용한다.
 - `config/settings.json.example`: 설정 템플릿.
 - `config/settings.json.sops`: sops+age 암호화 추적본.
@@ -48,7 +48,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 - **Config 로딩**: `meridian_x.core.load_config()` 사용.
 - **History 관리**: `MeridianDB`가 `{source}:{id}` 형식으로 중복 수집을 방지한다. `pruned_at`이 표시된 행은 skip 대상에서 빠지고, 같은 id가 다시 수집되면 표시가 풀린다.
 - **Transmission RPC**: `TransmissionClient`가 add/filter/label/stop-after-download 흐름을 관리한다. `add_torrent`·`add_magnet`는 성공 시 infohash(`str`), 실패 시 `None`을 반환하고 호출처가 이를 이력에 기록한다.
-- **멈춘 토렌트 정리 (`prune`)**: 미완료 토렌트 중 (1) 응답 성공한 트래커의 시더 집계가 0이고 연결·송신 피어가 0인 것(10분 유예, 대기 토렌트 포함) 또는 (2) 다운로드 상태이면서 1일 전 스냅샷 대비 받은 바이트가 크기의 1% 미만인 것을 후보로 올린다. 정지·대기 토렌트는 무진행 판정에서 뺀다. 기본은 미리보기고 `--apply`일 때만 토렌트·부분 파일을 지우고 이력에는 `pruned_at`을 표시한다(행은 삭제하지 않음).
+- **멈춘 토렌트 정리 (`prune`)**: 미완료 토렌트 중 (1) 응답 성공한 트래커의 시더 집계가 0이고 연결·송신 피어가 0인 것(10분 유예, 대기 토렌트 포함) 또는 (2) 다운로드 상태이면서 1일 전 스냅샷 대비 받은 바이트가 크기의 1% 미만인 것을 후보로 올린다. 정지·대기 토렌트는 무진행 판정에서 뺀다. 기본은 미리보기고 `--apply`일 때만 토렌트·부분 파일을 지우고 이력에는 `pruned_at`을 표시한다(행은 삭제하지 않음). `--missing-data`는 전용 모드로, 완료됐는데 라이브러리 어디에도 가장 큰 파일이 없는 토렌트만 찾아 Transmission에서 제거한다(멈춘 토렌트 판정은 하지 않음). 사용자가 직접 지운 작품이 재수집되지 않도록 이력은 그대로 둔다.
 - **Pipeline 순서**: `stop → filter → label → sync → tidy → classify → Jellyfin refresh → report`.
 - **tidy → classify 순서 유지**: tidy가 루트 단일·다중 영상 폴더와 `FC2/` 내 미지정 하위 폴더를 평탄화 및 광고 접두사 정리한 뒤, classify가 배우/스튜디오/장르/JPN/FC2/West로 분류한다(유효 영상 없는 빈·소용량 폴더는 이동 제외). 배우 폴더명은 영문(`First Last`)을 표준으로 하고 선호 배우·한자/가나 별칭(`actresses.is_favorite`, `aliases`) 및 스튜디오(`studios`)는 `data/meridian.db`에서 조회한다. 폴더 분류 시 `Actors/`로 가는 폴더만 폴더째 이동하고, 그 외 목적지(`West`, `JPN`, 스튜디오 폴더)는 릴리스 폴더의 영상만 바로 배치하고 `.nfo`·이미지는 폴더와 함께 지운다(보조 메타데이터는 관리 대상이 아니다). 같은 이름이 이미 있으면 내용이 같을 때만 합치고, 다르면 폴더를 보존한다.
 - **JAV 메타데이터**: JavBus/Jav321 → OneJAV 순서로 필드 단위 병합 후 DB 캐시 (FC2 제외).
@@ -58,7 +58,7 @@ uv pip compile --upgrade pyproject.toml -o requirements.txt
 - **Jackett primary/fallback**: `sources.jackett.url`(brla tailnet)이 primary, `fallback_url`(로컬)이 장애 시 대체다. 첫 호출에 `/health`를 `probe_timeout`(기본 `3.0`초)으로 1회 확인해 프로세스 내 고정(sticky)하고, 실행 중 연결 오류·`Timeout`·HTTP 5xx는 1회만 fallback 재시도한다. HTTP 4xx는 전환하지 않는다. `JACKETT_URL` 환경변수를 지정하면 probe·fallback 없이 그 URL만 단독 사용한다(로컬 테스트용). 검색 결과는 FHD 이상·시더 0 초과만 선별한다. `<link>`·`<enclosure url>`에는 `jackett_apikey=`가 평문으로 포함되어 있어 로그·예외 메시지·ID에 쓰지 않는다.
 - **원격 SSH 및 프록시 실행**: `meridian_x.remote` 모듈(`run_remote_ssh`, `fetch_remote_curl`, `get_proxies`, `fetch_via_proxy`, `download_via_proxy`, `fetch_via_flaresolverr`)이 원격 SSH 실행과 사이트 접속 우회를 일원화 관리한다. 소스 fetch는 `proxy(brla gluetun) → lt SSH curl → 직접` 순서로 시도한다.
 - **문서 구조**: README와 문서 구조는 `docs/README.md`의 Diátaxis 인덱스를 기준으로 유지한다.
-- **mise 태스크 동기화**: 프로젝트에서 사용하는 새 CLI 서브커맨드나 개발·운영 스크립트를 추가·변경하면 `mise.toml`의 `[tasks.*]`에도 반드시 함께 등록·갱신한다.
+- **mise 태스크 동기화**: CLI에 있는 모든 명령은 `mise.toml`의 `[tasks.*]`에 등록되어 있어야 한다. 대상은 서브커맨드 전부, 하위 명령(`actor`·`studio`의 `list`·`add`·`rm`), `--dry-run`을 지원하는 명령의 미리보기(`*:dry`), 특수 실행(`prune:apply`)이다. 명령·플래그·개발·운영 스크립트를 추가하거나 바꾸면 같은 변경에서 태스크와 설명을 함께 갱신하고 `mise tasks`로 확인한다. 인자가 필요한 태스크는 설명에 `mise run <task> -- <인자>` 사용법을 적는다.
 
 ## Verification
 
