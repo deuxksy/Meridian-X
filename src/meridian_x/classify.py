@@ -462,10 +462,51 @@ fi
     return "moved"
 
 
+def _unpack_script() -> str:
+    """릴리스 폴더의 영상을 목적지 폴더에 바로 배치하는 bash 스크립트 ($1=목적지 폴더, $3=원본 폴더).
+
+    .nfo·이미지는 tidy와 같이 정크로 보고 영상을 다 옮긴 뒤 폴더째 지운다.
+    목적지에 같은 이름이 있으면 내용이 같을 때만 원본을 지우고, 다르면 폴더를 보존한다.
+    """
+    return r'''
+dest="$1"
+src="$3"
+mkdir -p "$dest" || { echo "MKDIR_FAIL"; exit 1; }
+moved=0
+dup=0
+conflict=0
+while IFS= read -r video; do
+    [ -n "$video" ] || continue
+    name=$(basename "$video")
+    if [ -e "$dest/$name" ]; then
+        if [ "$(md5sum < "$dest/$name")" = "$(md5sum < "$video")" ]; then
+            rm -f "$video"
+            dup=$((dup + 1))
+            echo "DUP $name"
+        else
+            conflict=$((conflict + 1))
+            echo "CONFLICT $name"
+        fi
+    elif mv "$video" "$dest/$name"; then
+        moved=$((moved + 1))
+    else
+        echo "MV_FAIL $name"
+    fi
+done < <(find "$src" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.avi' -o -iname '*.wmv' \) | sort)
+left=$(find "$src" -type f \( -iname '*.mp4' -o -iname '*.mkv' -o -iname '*.avi' -o -iname '*.wmv' \) 2>/dev/null | wc -l | tr -d ' ')
+if [ "$left" -eq 0 ]; then
+    rm -rf "$src" && echo "REMOVED"
+else
+    echo "LEFTOVER $left"
+fi
+echo "UNPACK moved=$moved dup=$dup conflict=$conflict"
+'''
+
+
 def _move_folder(remote: dict, folder_name: str, dest_folder: str, dry_run: bool) -> str:
     """
-    SSH로 폴더째 이동 (멀티파트 보존). bash -c 방식으로 쉘 인젝션 방지.
-    대소문자 불감정 중복 검증 추가, 중복 시 최신 파일 우선 병합.
+    SSH로 폴더 분류. Actors/ 배우 폴더는 폴더째 이동(멀티파트 보존), 그 외 목적지는 내용물을 바로 배치.
+    bash -c 방식으로 쉘 인젝션 방지. 대소문자 불감정 중복 검증 추가, 중복 시 최신 파일 우선 병합.
     """
     path = remote["path"]
     src = f"{path}/{folder_name}"
@@ -473,13 +514,15 @@ def _move_folder(remote: dict, folder_name: str, dest_folder: str, dry_run: bool
     # 대소문자 불감정 중복 검증
     folder_name_lower = folder_name.lower()
     dest = f"{dest_dir}/{folder_name_lower}"
+    unpack = not dest_folder.startswith("Actors")
 
     if dry_run:
-        logger.info(f"  [Dry-run 폴더] {folder_name}/ -> {dest_folder}/")
+        suffix = " (내용물 배치)" if unpack else ""
+        logger.info(f"  [Dry-run 폴더] {folder_name}/ -> {dest_folder}/{suffix}")
         return "moved"
 
     # bash -c 'script' _ arg1 arg2 arg3 방식
-    script = '''
+    script = _unpack_script() if unpack else '''
 mkdir -p "$1"
 if [ -d "$2" ]; then
     echo "SKIP_DUP"
@@ -503,6 +546,25 @@ fi
     if not ok or "FAIL" in output:
         logger.error(f"  [폴더 이동 실패] {folder_name}: {output[:200]}")
         return "error"
+
+    if unpack:
+        match = re.search(r"UNPACK moved=(\d+) dup=(\d+) conflict=(\d+)", output)
+        if not match:
+            logger.error(f"  [폴더 배치 실패] {folder_name}: {output[:200]}")
+            return "error"
+        moved, dup, conflict = (int(g) for g in match.groups())
+        if "LEFTOVER" in output or conflict:
+            logger.warning(
+                f"  [폴더 부분 배치] {folder_name}/ -> {dest_folder}/ "
+                f"(옮김 {moved}, 중복 {dup}, 이름 충돌 {conflict}) — 남은 파일이 있어 폴더 보존"
+            )
+            return "partial"
+        if moved == 0:
+            logger.info(f"  [중복 병합 폴더] {folder_name}/ -> {dest_folder}/ (동일 영상 {dup}개)")
+            return "skip_dup"
+        logger.info(f"  [폴더 배치] {folder_name}/ -> {dest_folder}/ (영상 {moved}, 중복 {dup})")
+        return "moved"
+
     if "SKIP_DUP" in output:
         logger.info(f"  [중복 스킵 폴더] {folder_name}/ (이미 {dest_folder}에 존재)")
         return "skip_dup"
