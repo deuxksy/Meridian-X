@@ -67,7 +67,7 @@ Meridian-X/
     ├── __init__.py
     ├── cli.py                 # CLI 진입점
     ├── collect.py             # Multi-source 수집 오케스트레이터
-    ├── sources/               # 수집·검색 소스 (onejav, sukebei, xxxclub, torrentgalaxy, jackett)
+    ├── sources/               # RSS 소스 (onejav, sukebei, xxxclub) + Jackett 검색 엔진(jackett)
     ├── transmission.py        # Transmission RPC 클라이언트
     ├── jellyfin.py            # Jellyfin REST API 클라이언트
     ├── tidy.py                # 원격 파일 정리 (SSH)
@@ -147,7 +147,7 @@ onejav는 추가로 사이트 전체에 Cloudflare JS challenge가 걸려 있어
 
 ### Jackett 통합 검색 (Primary/Fallback)
 
-`meridian search`의 통합 검색(`--source jackett`, `--from-favorites`)은 Jackett(Torznab API)을 거칩니다. primary는 `brla`의 상시 Jackett(tailnet, `gluetun`·`flaresolverr` 내부망 연동)이며, 장애 시 로컬 Jackett(`127.0.0.1:9117`)으로 자동 전환합니다. 첫 호출 시 `/health`를 `probe_timeout`(기본 3초)으로 확인해 프로세스 내 고정(sticky)하고, 실행 중 연결 오류·타임아웃·HTTP 5xx는 1회만 fallback 재시도합니다(HTTP 4xx는 비전환). 로컬 강제 테스트는 `JACKETT_URL` 환경변수로 fallback 없이 단독 호출합니다.
+`meridian search`의 통합 검색(`--indexer`로 특정 인덱서 지정, `--from-favorites`)은 Jackett(Torznab API)을 거칩니다. primary는 `brla`의 상시 Jackett(tailnet, `gluetun`·`flaresolverr` 내부망 연동)이며, 장애 시 로컬 Jackett(`127.0.0.1:9117`)으로 자동 전환합니다. 첫 호출 시 `/health`를 `probe_timeout`(기본 3초)으로 확인해 프로세스 내 고정(sticky)하고, 실행 중 연결 오류·타임아웃·HTTP 5xx는 1회만 fallback 재시도합니다(HTTP 4xx는 비전환). 로컬 강제 테스트는 `JACKETT_URL` 환경변수로 fallback 없이 단독 호출합니다. 검색 결과는 FHD 이상·시더 0 초과만 선별하고, magnet 없는 인덱서(`xxxclub`)는 `<guid>` 기반 ID와 `.torrent` 다운로드 링크로 처리해 기존 `xxxclub:{slug}` 이력 중복 판정을 유지합니다.
 
 ```mermaid
 graph LR

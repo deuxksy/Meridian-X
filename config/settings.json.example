@@ -15,7 +15,6 @@
       "selective_only": true
     },
     "jackett": {
-      "enabled": false,
       "url": "http://brla.bun-bull.ts.net:9117",
       "fallback_url": "http://127.0.0.1:9117",
       "api_key": "YOUR_JACKETT_API_KEY",
@@ -26,20 +25,6 @@
       "base_url": "https://sukebei.nyaa.si",
       "rss_url": "https://sukebei.nyaa.si/?page=rss&c=2_2",
       "default_category": "2_2",
-      "remote": {
-        "ssh_alias": "lt"
-      },
-      "request_timeout": 30,
-      "user_agent": "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/26.6.1 Safari/605.1.15"
-    },
-    "torrentgalaxy": {
-      "enabled": true,
-      "base_url": "https://torrentgalaxy.one",
-      "mirrors": [
-        "https://tgx.rs",
-        "https://torrentgalaxy.mx"
-      ],
-      "category": "XXX",
       "remote": {
         "ssh_alias": "lt"
       },

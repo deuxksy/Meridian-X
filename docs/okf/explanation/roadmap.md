@@ -23,7 +23,8 @@ type: explanation
 | **v0.10** | ✅ Done | 잔존율 리포트(`retention_stats`), 메타데이터 캐시 연동 글로벌 취향 스코어링(`score_taste`), 영문 배우 표준화(`artist_aliases`) | `2026-11-25-taste-scoring-design` |
 | **v0.11** | ✅ Done | DB 기반 선호 배우·스튜디오 관리(`meridian actor`/`studio`), Python 3.14 전환 & Cloudflare D1 수동 동기화 | `2026-11-29-db-managed-favorites` |
 | **v0.12** | ✅ Done | Jackett Torznab 통합·즐겨찾기 일괄 검색(`--from-favorites`), `brla` primary + local sticky failover 및 `JACKETT_URL` override | `2026-12-03-jackett-favorites-search-design`<br>`2026-12-04-jackett-failover-design` |
-| **v1.0** | 🛠️ Planned | Dry-Run 상세 미리보기 강화 & Stalled 토렌트 자동 정리 | - |
+| **v0.13** | 🛠️ In Progress | Jackett 단일 검색 엔진(`--indexer`, `xxxclub` `.torrent` 지원) 및 멈춘 토렌트 정리(`meridian prune`) | `2026-12-05-jackett-unified-search-refactor-design`<br>`2026-12-05-stalled-torrent-prune-design` |
+| **v1.0** | 🛠️ Planned | Dry-Run 상세 미리보기 강화 | - |
 
 ---
 
@@ -109,7 +110,7 @@ type: explanation
 ### 🎯 Short-Term (다음 단계)
 
 - [ ] **Dry-Run 미리보기 강화**: `filter`, `label`, `classify` 실행 전 영향받는 파일 목록 및 분류 예정 디렉토리 상술 표시
-- [ ] **Stalled 토렌트 정리 자동화**: 미완료 + N일 경과 + 송신 피어 0 (`peersSendingToUs`) 토렌트 탐지/삭제 서브커맨드 추가. `--dry-run` 기본, 삭제 시 데이터 포함 여부 옵션 (`peersSendingToUs == 0` and `addedDate > N days` 기준)
+- [x] **멈춘 토렌트 정리 (`meridian prune`)**: 시더 0 또는 1일간 무진행 토렌트를 미리보기 후 삭제하고 이력에 `pruned` 표시(v0.13, 미릴리스)
 
 ### 🌐 Long-Term (향후 확장)
 

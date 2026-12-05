@@ -13,9 +13,10 @@ Meridian-X의 모든 서브커맨드와 지원 옵션에 대한 상세 명세서
 | 서브커맨드 | 설명 | 주요 플래그 |
 | :--- | :--- | :--- |
 | `pipeline` | 8단계 큐레이션 파이프라인 일괄 실행 | `--dry-run`, `--no-refresh`, `--lookup-jav` |
-| `transmission` | 4대 소스 RSS 정기 수집 및 Transmission RPC 큐잉 | `--dry-run`, `--source`, `--max-downloads` |
+| `transmission` | RSS 정기 수집 및 Transmission RPC 큐잉 | `--dry-run`, `--source`, `--max-downloads` |
 | `favorite` | 즐겨찾기(token URL) 수동 수집 — RSS 수집과 분리 | `--dry-run` |
-| `search` | 키워드 및 즐겨찾기 일괄 검색 후 선별/자동 다운로드 | `--from-favorites`, `--category`, `--source`, `--auto`, `--delay`, `--max-downloads`, `--dry-run` |
+| `search` | 키워드 및 즐겨찾기 일괄 검색 후 선별/자동 다운로드 | `--from-favorites`, `--category`, `--indexer`, `--auto`, `--delay`, `--max-downloads`, `--dry-run` |
+| `prune` | 멈춘 Transmission 토렌트 정리 (시더 0 또는 무진행) | `--days`, `--min-progress`, `--keep-data`, `--apply` |
 | `filter` | 기존 토렌트 광고/정크 파일 일괄 제외 | `--dry-run` |
 | `label` | 기존 토렌트 메이커 코드/배우 라벨 자동 설정 | `--dry-run` |
 | `sync` | Transmission 라벨 ➔ Jellyfin 태그 동기화 | - |
@@ -46,7 +47,7 @@ uv run meridian transmission [OPTIONS]
 | 옵션 | 설명 | 기본값 |
 | :--- | :--- | :--- |
 | `--dry-run` | 실제 전송 없이 수집 대상 항목만 출력 | `False` |
-| `--source NAME` | 수집 소스 지정 (`onejav`, `sukebei`, `xxxclub`, `torrentgalaxy`/`tgx`) | `None` (전체 소스) |
+| `--source NAME` | 수집 소스 지정 (`onejav`, `sukebei`, `xxxclub`) | `None` (전체 소스) |
 | `--max-downloads N` | 최대 다운로드 수 (전체 소스 합산) | `30` |
 
 ### `search`
@@ -57,12 +58,25 @@ uv run meridian search [<QUERY>] [OPTIONS]
 | :--- | :--- | :--- |
 | `-q`, `--query TEXT` | 검색 키워드 (위치 인자 `<QUERY>` 대신 지정 가능) | `None` |
 | `--from-favorites` | 선호 배우(영문 우선·별칭 폴백)·스튜디오 일괄 검색 후 점수순 전송 (`min_score` 미적용) | `False` |
-| `--source NAME` | 검색 대상 소스 (`xxxclub`, `sukebei`, `torrentgalaxy`/`tgx`, `jackett`) | `xxxclub` (`--from-favorites` 시 `jackett`) |
-| `--category CAT` | 검색 대상 카테고리 (Sukebei: `2_2`, XXXClub: `1080p`, TGx: `42`) | 소스별 기본값 |
+| `--indexer NAME` | 검색할 Jackett 인덱서 (예: `xxxclub`, `sukebeinyaasi`) | `None` (설정값 또는 `all`) |
+| `--category CAT` | 검색 카테고리 (Jackett Torznab 카테고리, 예: `6000` = XXX) | `None` |
 | `--auto` | 자동 전체 다운로드 모드 (비대화형) | `False` (대화형 선택) |
 | `--delay SEC` | 자동/일괄 검색 요청 간격 delay (초) | `5.0` |
 | `--max-downloads N` | `--from-favorites` 일괄 검색 시 최대 전송 개수 | `30` |
 | `--dry-run` | 실제 다운로드 추가 없이 결과만 확인 | `False` |
+
+### `prune`
+```bash
+uv run meridian prune [OPTIONS]
+```
+| 옵션 | 설명 | 기본값 |
+| :--- | :--- | :--- |
+| `--days N` | 무진행 판정 관찰 기간(일) | `1.0` |
+| `--min-progress P` | 관찰 기간 동안 최소 진행량(전체 크기의 %) | `1.0` |
+| `--keep-data` | 토렌트 삭제 시 부분 다운로드 파일 유지 | `False` |
+| `--apply` | 실제 삭제 실행 (없으면 미리보기) | `False` |
+
+> 판정 조건: (1) 응답 성공한 트래커의 시더 집계 0이고 연결·송신 피어 0 (10분 유예, 대기 토렌트 포함), 또는 (2) 다운로드 상태이면서 `--days`일간 받은 바이트가 크기의 `--min-progress`% 미만. 정지·대기 토렌트는 (2)에서 제외.
 
 ### `classify`
 ```bash

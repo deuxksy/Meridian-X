@@ -58,12 +58,14 @@ uv run meridian favorite --dry-run   # 미리보기
 # 대화형 모드: 번호 선택식 수집 (1080p 및 WRB/XC 릴 우선 정렬)
 uv run meridian search "Dakota Doll"
 
-# Sukebei 또는 Jackett 통합 검색
-uv run meridian search "MINAMO" --source sukebei
-uv run meridian search "MINAMO" --source jackett
+# Jackett 통합 검색 (모든 인덱서, FHD 이상·시더 0 초과만 표시)
+uv run meridian search "tushy"
+
+# 특정 인덱서만 검색
+uv run meridian search "MINAMO" --indexer sukebeinyaasi
 
 # 로컬 Jackett 강제 테스트 (fallback 비활성)
-JACKETT_URL=http://127.0.0.1:9117 uv run meridian search "MINAMO" --source jackett --dry-run
+JACKETT_URL=http://127.0.0.1:9117 uv run meridian search "MINAMO" --dry-run
 
 # 자동 전체 수집 (요청 간격 3초 delay로 차단 방지)
 uv run meridian search "Dakota Doll" --auto --delay 3
@@ -72,6 +74,20 @@ uv run meridian search "Dakota Doll" --auto --delay 3
 uv run meridian search --from-favorites --dry-run
 uv run meridian search --from-favorites --max-downloads 30
 ```
+
+### 멈춘 토렌트 정리 (`prune`)
+
+시더가 0이거나 하루 동안 진행이 없는 미완료 토렌트를 찾습니다. 기본 실행은 목록만 보여줍니다. 삭제한 작품은 `download_history`에 `pruned` 표시만 남아 이후 수집 때 다시 받습니다.
+
+```bash
+# 미리보기
+mise run prune
+
+# 토렌트·부분 파일 삭제, 이력에 pruned 표시
+mise run prune:apply
+```
+
+첫 실행은 나중에 비교할 기준점(받은 바이트)만 기록하고, 무진행 판정은 하루 뒤 실행부터 적용됩니다. 시더 0 판정은 연결된 피어가 없을 때만 대기 중인 토렌트에도 바로 적용됩니다(10분 유예). 일시 정지했거나 대기 중인 토렌트는 무진행 판정 대상이 아닙니다.
 
 ---
 

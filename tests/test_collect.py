@@ -338,3 +338,20 @@ def test_run_transmission_uses_jav_metadata_cache_for_scoring(mocker):
 
 
 
+
+
+def test_run_transmission_skips_source_without_discover(mocker, caplog):
+    config = {
+        "sources": {"jackett": {}, "fakesrc": {"enabled": True}},
+        "transmission": {"rpc_url": "http://127.0.0.1:9091/transmission/rpc"},
+        "collection": {},
+    }
+    fake_src, calls = _make_fake_source([], [])
+    search_only = types.SimpleNamespace(search=lambda *a, **k: [])
+    mocker.patch("meridian_x.collect.load_config", return_value=config)
+    mocker.patch("meridian_x.collect.SOURCES", {"jackett": search_only, "fakesrc": fake_src})
+    mocker.patch("meridian_x.collect.TransmissionClient")
+    with caplog.at_level("ERROR"):
+        run_transmission(max_count=30, dry_run=False)
+    assert calls["discover"] == 1
+    assert "Source jackett failed" not in caplog.text

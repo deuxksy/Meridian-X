@@ -67,6 +67,14 @@ run = "uv run meridian pipeline"
 description = "전체 파이프라인 미리보기 (--dry-run)"
 run = "uv run meridian pipeline --dry-run"
 
+[tasks.prune]
+description = "멈춘 토렌트 미리보기 (시더 0 또는 1일간 무진행)"
+run = "uv run meridian prune"
+
+[tasks."prune:apply"]
+description = "멈춘 토렌트 삭제 (토렌트·부분 파일, 이력에 pruned 표시)"
+run = "uv run meridian prune --apply"
+
 [tasks.report]
 description = "디스크 용량, 잔존율 스냅샷 및 토렌트 상태 리포트"
 run = "uv run meridian report"

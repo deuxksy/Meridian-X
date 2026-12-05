@@ -43,7 +43,7 @@ mise run pipeline:dry
 - [전체 문서 허브](./docs/README.md) - `docs/` 하위 디렉터리 역할 및 구조 안내
 - [OKF 문서 인덱스](./docs/okf/README.md) - Diátaxis 4분면 전체 문서 색인
 - [설정 명세](./docs/okf/reference/configuration.md) - `config/settings.json` 스키마 및 `credentials.json` 명세
-- [CLI 옵션 명세](./docs/okf/reference/cli-options.md) - 12개 서브커맨드 및 플래그 상세 레퍼런스
+- [CLI 옵션 명세](./docs/okf/reference/cli-options.md) - 13개 서브커맨드 및 플래그 상세 레퍼런스
 
 ### Explanation (아키텍처 및 배경)
 - [아키텍처 및 파이프라인](./docs/okf/explanation/architecture-and-workflow.md) - 2단계 운영 아키텍처(arc42/C4), 취향 스코어링 및 우회 구조

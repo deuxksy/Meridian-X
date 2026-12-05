@@ -46,6 +46,8 @@ def run_transmission(max_count: int = 30, source: str = None, dry_run: bool = Fa
         if name not in SOURCES:
             logger.warning(f"Unknown source: {name}")
             continue
+        if not hasattr(SOURCES[name], "discover"):
+            continue
         active_sources[name] = src_config
 
     if not active_sources:
@@ -146,16 +148,16 @@ def run_transmission(max_count: int = 30, source: str = None, dry_run: bool = Fa
 
         try:
             if payload["type"] == "metainfo":
-                ok = client.add_torrent(payload["data"], download_dir=download_dir, filters=filters)
+                infohash = client.add_torrent(payload["data"], download_dir=download_dir, filters=filters)
             elif payload["type"] == "magnet":
-                ok = client.add_magnet(payload["data"], download_dir=download_dir, filters=filters)
+                infohash = client.add_magnet(payload["data"], download_dir=download_dir, filters=filters)
             else:
                 logger.warning(f"  [Skip] {item_id} - unknown payload type: {payload['type']}")
                 continue
 
-            if ok:
+            if infohash:
                 logger.info(f"  [Sent] {item_id}")
-                db.add_download_history([item_id])
+                db.add_download_history([item_id], infohash=infohash)
                 history.add(item_id)
                 total_count += 1
                 per_source_sent[src_name] = per_source_sent.get(src_name, 0) + 1
@@ -242,16 +244,16 @@ def _filter_and_send(
         # 전송
         try:
             if payload["type"] == "metainfo":
-                ok = client.add_torrent(payload["data"], download_dir=download_dir, filters=filters)
+                infohash = client.add_torrent(payload["data"], download_dir=download_dir, filters=filters)
             elif payload["type"] == "magnet":
-                ok = client.add_magnet(payload["data"], download_dir=download_dir, filters=filters)
+                infohash = client.add_magnet(payload["data"], download_dir=download_dir, filters=filters)
             else:
                 logger.warning(f"  [Skip] {item_id} - unknown payload type: {payload['type']}")
                 continue
 
-            if ok:
+            if infohash:
                 logger.info(f"  [Sent] {item_id}")
-                db.add_download_history([item_id])
+                db.add_download_history([item_id], infohash=infohash)
                 history.add(item_id)
                 count += 1
             else:

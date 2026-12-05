@@ -83,3 +83,14 @@ def test_studio_cli_lifecycle(tmp_path, capsys, mocker):
             main()
         assert exc.value.code == 0
 
+
+
+from meridian_x.cli import parse_selection_indices
+
+
+def test_parse_selection_indices():
+
+    assert parse_selection_indices("all", 5) == [1, 2, 3, 4, 5]
+    assert parse_selection_indices("1,3-5", 5) == [1, 3, 4, 5]
+    assert parse_selection_indices(" 2 , 4 ", 5) == [2, 4]
+    assert parse_selection_indices("10, -1, 0", 5) == []

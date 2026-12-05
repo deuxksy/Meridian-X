@@ -236,6 +236,21 @@ def score_release(item: dict[str, Any]) -> int:
     return score
 
 
+def format_size(value: Any) -> str:
+    """용량을 사람이 읽을 단위로 변환. 바이트 숫자는 1024 진법, 그 외 원문 유지."""
+    text = str(value or "").strip()
+    if not re.fullmatch(r"\d+", text):
+        return text or "N/A"
+    size = float(text)
+    if size <= 0:
+        return "N/A"
+    for unit in ("B", "KB", "MB", "GB", "TB"):
+        if size < 1024 or unit == "TB":
+            return f"{size:.0f} B" if unit == "B" else f"{size:.2f} {unit}"
+        size /= 1024
+    return "N/A"
+
+
 def deduplicate_releases(items: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """동일 에피소드/작품 중 가장 우선순위가 높은(1080p, 안정적 릴 그룹) 릴리스만 단일 선별."""
     grouped: dict[str, list[dict[str, Any]]] = defaultdict(list)

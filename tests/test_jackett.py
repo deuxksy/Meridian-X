@@ -78,7 +78,7 @@ def test_run_search_favorites_fallback_to_alias(tmp_path, mocker):
 
     mocker.patch("meridian_x.core.load_config", return_value={"db_path": str(db_path)})
 
-    def fake_search(q, category="", config=None):
+    def fake_search(q, category="", config=None, indexer=None):
         if q == "ActorA":
             return [{"id": "jackett:aaa", "title": "ActorA 1080p", "magnet_url": "magnet:?xt=urn:btih:aaa", "seeders": 5}]
         if q == "ActorB":
@@ -87,14 +87,11 @@ def test_run_search_favorites_fallback_to_alias(tmp_path, mocker):
             return [{"id": "jackett:bbb", "title": "別名B 1080p", "magnet_url": "magnet:?xt=urn:btih:bbb", "seeders": 3}]
         return []
 
-    mock_src = MagicMock()
-    mock_src.search.side_effect = fake_search
-    mock_src.resolve.side_effect = lambda item, cfg: {"type": "magnet", "data": item["magnet_url"]}
-    mocker.patch.dict("meridian_x.sources.SOURCES", {"jackett": mock_src})
+    mock_search = mocker.patch("meridian_x.sources.jackett.search", side_effect=fake_search)
 
-    sent = run_search_favorites(source="jackett", delay=0, dry_run=True, max_downloads=10)
+    sent = run_search_favorites(delay=0, dry_run=True, max_downloads=10)
     assert sent == 2
-    called_queries = [c.args[0] for c in mock_src.search.call_args_list]
+    called_queries = [c.args[0] for c in mock_search.call_args_list]
     assert called_queries == ["ActorA", "ActorB", "別名B"]
 
 

@@ -1,16 +1,21 @@
 """Jackett(Torznab) 검색 소스. 공개 인덱서 전체(all)를 하나의 API로 검색한다."""
+import hashlib
 import logging
 import os
+import re
 import xml.etree.ElementTree as ET
 
 import requests
 
 logger = logging.getLogger(__name__)
+# urllib3 DEBUG 로그가 요청 URL의 jackett_apikey= 를 그대로 남겨 차단한다.
+logging.getLogger("urllib3").setLevel(logging.WARNING)
 
 TORZNAB_NS = "{http://torznab.com/schemas/2015/feed}"
 DEFAULT_URL = "http://127.0.0.1:9117"
 DEFAULT_INDEXER = "all"
 DEFAULT_PROBE_TIMEOUT = 3.0
+_DETAILS_SLUG_RE = re.compile(r"/details/([^/?#]+)")
 
 _endpoint_state: dict[tuple[str, str], str] = {}
 
@@ -26,7 +31,11 @@ def _settings(config: dict | None) -> dict:
 
 
 def parse_torznab(xml_text: str) -> list[dict]:
-    """Torznab RSS XML을 기존 item 형식으로 변환. infohash 없는 항목은 건너뛴다."""
+    """Torznab RSS XML을 기존 item 형식으로 변환. 식별자와 다운로드 수단이 모두 없는 항목은 건너뛴다.
+
+    magnet 없는 인덱서(xxxclub 등)는 상세 페이지 guid로 기존 소스와 같은 ID를 만들어 이력 중복 판정을 유지한다.
+    download_url에는 API key가 포함되므로 로그에 출력하지 않는다.
+    """
     try:
         root = ET.fromstring(xml_text)
     except ET.ParseError as e:
@@ -38,14 +47,28 @@ def parse_torznab(xml_text: str) -> list[dict]:
         attrs = {a.get("name"): a.get("value") for a in node.findall(f"{TORZNAB_NS}attr")}
         infohash = (attrs.get("infohash") or "").lower()
         magnet = attrs.get("magneturl")
-        if not infohash or not magnet:
-            continue
         indexer_node = node.find("jackettindexer")
         indexer = indexer_node.get("id", "") if indexer_node is not None else ""
+        guid = (node.findtext("guid") or "").strip()
+        enclosure = node.find("enclosure")
+        download_url = (enclosure.get("url") if enclosure is not None else "") or (node.findtext("link") or "").strip()
+
+        if infohash:
+            item_id = f"jackett:{infohash}"
+        elif guid:
+            slug_match = _DETAILS_SLUG_RE.search(guid)
+            key = slug_match.group(1) if slug_match else hashlib.sha256(guid.encode("utf-8")).hexdigest()[:16]
+            item_id = f"{indexer or 'jackett'}:{key}"
+        else:
+            continue
+        if not magnet and not download_url:
+            continue
+
         items.append({
-            "id": f"jackett:{infohash}",
+            "id": item_id,
             "title": (node.findtext("title") or "").strip(),
-            "magnet_url": magnet,
+            "magnet_url": magnet or "",
+            "download_url": download_url,
             "details_url": node.findtext("comments") or "",
             "size": node.findtext("size") or "",
             "seeders": int(attrs.get("seeders") or 0),
@@ -98,7 +121,12 @@ def _fetch_torznab(
     return response.text
 
 
-def search(query: str, category: str = "", config: dict | None = None) -> list[dict]:
+def search(
+    query: str,
+    category: str = "",
+    config: dict | None = None,
+    indexer: str | None = None,
+) -> list[dict]:
     """Jackett Torznab 키워드 검색. primary 장애 시 fallback_url로 sticky 전환한다."""
     cfg = _settings(config)
     api_key = cfg.get("api_key")
@@ -106,7 +134,7 @@ def search(query: str, category: str = "", config: dict | None = None) -> list[d
         logger.error("jackett api_key not configured (sources.jackett.api_key)")
         return []
 
-    indexer = cfg.get("indexer", DEFAULT_INDEXER)
+    indexer = indexer or cfg.get("indexer", DEFAULT_INDEXER)
     probe_timeout = float(cfg.get("probe_timeout", DEFAULT_PROBE_TIMEOUT))
     read_timeout = float(cfg.get("request_timeout", 60))
     timeout = (probe_timeout, read_timeout)
@@ -168,8 +196,27 @@ def search(query: str, category: str = "", config: dict | None = None) -> list[d
             return []
 
 
-def resolve(item: dict, config: dict) -> dict | None:
-    magnet_url = item.get("magnet_url")
-    if not magnet_url:
+def resolve(item: dict, config: dict | None = None) -> dict | None:
+    """전송 payload 반환: magnet 우선, 없으면 Jackett 다운로드 링크(magnet 리다이렉트 또는 .torrent 바이트)."""
+    if item.get("magnet_url"):
+        return {"type": "magnet", "data": item["magnet_url"]}
+    download_url = item.get("download_url")
+    if not download_url:
         return None
-    return {"type": "magnet", "data": magnet_url}
+
+    cfg = _settings(config)
+    timeout = (float(cfg.get("probe_timeout", DEFAULT_PROBE_TIMEOUT)), float(cfg.get("request_timeout", 60)))
+    indexer = item.get("indexer", "")
+    try:
+        resp = requests.get(download_url, allow_redirects=False, timeout=timeout)
+    except requests.RequestException as e:
+        logger.error(f"Jackett download failed ({indexer}): {_error_summary(e)}")
+        return None
+
+    location = resp.headers.get("Location", "")
+    if resp.status_code in (301, 302, 303, 307, 308) and location.startswith("magnet:"):
+        return {"type": "magnet", "data": location}
+    if resp.status_code == 200 and resp.content.startswith(b"d"):
+        return {"type": "metainfo", "data": resp.content}
+    logger.error(f"Jackett download failed ({indexer}): HTTP {resp.status_code}")
+    return None

@@ -1,11 +1,8 @@
-from . import jackett, onejav, sukebei, xxxclub, torrentgalaxy
+from . import jackett, onejav, sukebei, xxxclub
 
 SOURCES = {
     "onejav": onejav,
     "xxxclub": xxxclub,
     "sukebei": sukebei,
-    "torrentgalaxy": torrentgalaxy,
-    "tgx": torrentgalaxy,
     "jackett": jackett,
 }
-

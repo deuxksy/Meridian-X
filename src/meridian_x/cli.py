@@ -62,44 +62,42 @@ def parse_selection_indices(input_str: str, max_count: int) -> list[int]:
     return sorted(list(indices))
 
 
+def _send_to_transmission(client, item: dict, config: dict, tx_config: dict) -> str | None:
+    """Jackett payload(magnet/metainfo)를 resolve해 filters·download_dir를 적용한 뒤 Transmission에 추가."""
+    from .sources import jackett
+
+    payload = jackett.resolve(item, config) or {}
+    data = payload.get("data")
+    if not data or not client:
+        return False
+    kwargs = {"download_dir": tx_config.get("download_dir"), "filters": tx_config.get("filters", {})}
+    if payload.get("type") == "metainfo":
+        return client.add_torrent(data, **kwargs)
+    return client.add_magnet(data, **kwargs)
+
+
 def run_search(
     query: str,
     category: str | None = None,
-    source: str = "xxxclub",
+    indexer: str | None = None,
     auto: bool = False,
     delay: float = 5.0,
     dry_run: bool = False,
 ) -> int:
+    """Jackett 단일 엔진 키워드 검색. FHD 이상·시더 0 초과 항목만 선별해 Transmission에 전송."""
     import time
-    from .core import load_config, deduplicate_releases
+    from .core import load_config, deduplicate_releases, format_size, is_fhd_or_higher
     from .db import MeridianDB
     from .transmission import TransmissionClient
-    from .sources import SOURCES
+    from .sources import jackett
 
     config = load_config()
+    logger.info(f"=== Search: query='{query}', category='{category or ''}', indexer='{indexer or 'all'}' ===")
 
-    if not category:
-        if source == "sukebei":
-            category = "2_2"
-        elif source == "xxxclub":
-            category = "1080p"
-        elif source in ("torrentgalaxy", "tgx"):
-            category = "42"
-        else:
-            category = ""
-
-    logger.info(f"=== Search: query='{query}', category='{category}', source='{source}' ===")
-
-    if source not in SOURCES:
-        logger.error(f"Search only supported for sources {list(SOURCES.keys())}, got '{source}'")
-        return 0
-
-    src_module = SOURCES[source]
-    if not hasattr(src_module, "search"):
-        logger.error(f"Search not supported for source '{source}'")
-        return 0
-
-    items = src_module.search(query, category=category, config=config)
+    raw_items = jackett.search(query, category=category or "", config=config, indexer=indexer)
+    items = [i for i in raw_items if is_fhd_or_higher(i["title"]) and int(i.get("seeders") or 0) > 0]
+    if len(items) < len(raw_items):
+        logger.info(f"Filtered {len(raw_items)} items -> {len(items)} (FHD/4K, seeders > 0)")
     if not items:
         logger.info("No items found.")
         return 0
@@ -121,19 +119,6 @@ def run_search(
             timeout=tx_config.get("timeout", 30),
         )
 
-    def _get_magnet(item: dict) -> str | None:
-        if item.get("magnet_url"):
-            return item["magnet_url"]
-        if hasattr(src_module, "resolve_magnet") and item.get("details_url"):
-            magnet = src_module.resolve_magnet(item["details_url"], config=config)
-            if magnet:
-                return magnet
-        if hasattr(src_module, "resolve"):
-            payload = src_module.resolve(item, config)
-            if payload and payload.get("type") == "magnet":
-                return payload.get("data")
-        return None
-
     def _process_download(item: dict, is_interactive: bool = False) -> bool:
         item_id = item["id"]
         title = item.get("title", item_id)
@@ -145,32 +130,26 @@ def run_search(
             return False
 
         if is_interactive:
-            print(f"Fetching magnet for: {title}...")
+            print(f"Adding to Transmission: {title}...")
         else:
-            logger.info(f"Fetching details: {title}")
-
-        magnet = _get_magnet(item)
-        if not magnet:
-            if is_interactive:
-                print(f"Failed to fetch magnet for {title}")
-            else:
-                logger.warning(f"Failed to extract magnet from {item.get('details_url', item_id)}")
-            return False
+            logger.info(f"Adding: {title}")
 
         if dry_run:
             if is_interactive:
                 print(f"[Dry-run] Would add: {title}")
             else:
-                logger.info(f"[Dry-run] Would add magnet: {magnet[:50]}...")
-        else:
-            if tx_client:
-                tx_client.add_torrent(magnet)
-            db.add_download_history([item_id])
+                logger.info(f"[Dry-run] Would add: {title}")
+            return True
+
+        if tx_client and (infohash := _send_to_transmission(tx_client, item, config, tx_config)):
+            db.add_download_history([item_id], infohash=infohash)
             if is_interactive:
                 print(f"Successfully added: {title}")
             logger.info(f"Added to Transmission & DB: {title}")
+            return True
 
-        return True
+        logger.error(f"Failed to add: {title}")
+        return False
 
     added_count = 0
     if auto:
@@ -185,7 +164,10 @@ def run_search(
         print(f"\nFound {len(items)} items:")
         for idx, item in enumerate(items, 1):
             status = "[Downloaded]" if db.is_downloaded(item["id"]) else "[New]"
-            print(f" {idx:2d}. {status} {item['title']} ({item.get('size', 'N/A')}, S:{item.get('seeders', 0)} L:{item.get('leechers', 0)})")
+            print(
+                f" {idx:2d}. {status} [{item.get('indexer', '')}] {item['title']} "
+                f"({format_size(item.get('size'))}, S:{item.get('seeders', 0)} L:{item.get('leechers', 0)})"
+            )
 
         try:
             user_input = input("\nEnter item numbers to download (e.g. 1,3-5, all, or q to quit): ").strip()
@@ -218,36 +200,33 @@ def build_favorite_queries(db: MeridianDB) -> list[tuple[str, list[str]]]:
 
 
 def run_search_favorites(
-    source: str = "jackett",
+    indexer: str | None = None,
     delay: float = 5.0,
     dry_run: bool = False,
     per_query: int = 10,
     max_downloads: int = 30,
 ) -> int:
-    """즐겨찾기 배우/스튜디오를 source로 검색해 점수순으로 Transmission에 전송 (min_score 컷오프 없음)."""
+    """즐겨찾기 배우/스튜디오를 Jackett으로 검색해 점수순으로 Transmission에 전송 (min_score 컷오프 없음)."""
     import time
     from .core import (
         load_config, deduplicate_releases, is_fhd_or_higher, score_taste, _norm_key,
     )
     from .transmission import TransmissionClient
-    from .sources import SOURCES
+    from .sources import jackett
 
     config = load_config()
-    if source not in SOURCES or not hasattr(SOURCES[source], "search"):
-        logger.error(f"Search not supported for source '{source}'")
-        return 0
-    src_module = SOURCES[source]
 
     db = MeridianDB(db_path=config.get("db_path"))
     queries = build_favorite_queries(db)
-    logger.info(f"=== Favorites Search: {len(queries)} queries, source='{source}' ===")
+    logger.info(f"=== Favorites Search: {len(queries)} queries, indexer='{indexer or 'all'}' ===")
 
     def _search_matched(q: str) -> tuple[list[dict], list[dict]]:
-        items = src_module.search(q, category="", config=config)
+        items = jackett.search(q, category="", config=config, indexer=indexer)
         norm_q = _norm_key(q)
         hits = [
             i for i in items
             if is_fhd_or_higher(i["title"])
+            and int(i.get("seeders") or 0) > 0
             and norm_q and norm_q in _norm_key(i["title"])
             and not db.is_downloaded(i["id"])
         ]
@@ -294,19 +273,12 @@ def run_search_favorites(
 
     sent = 0
     for score, item in scored:
-        magnet = (src_module.resolve(item, config) or {}).get("data")
-        if not magnet:
-            continue
         if dry_run:
             logger.info(f"  [Dry-run] [{score:.1f}] {item['title']} ({item.get('indexer', '')}, S:{item.get('seeders', 0)})")
             sent += 1
             continue
-        if client and client.add_magnet(
-            magnet,
-            download_dir=tx_config.get("download_dir"),
-            filters=tx_config.get("filters", {}),
-        ):
-            db.add_download_history([item["id"]])
+        if client and (infohash := _send_to_transmission(client, item, config, tx_config)):
+            db.add_download_history([item["id"]], infohash=infohash)
             logger.info(f"  [Sent] [{score:.1f}] {item['title']}")
             sent += 1
     logger.info(f"=== Favorites Search Completed ({sent} sent) ===")
@@ -449,7 +421,6 @@ Examples:
   %(prog)s transmission --source onejav  # OneJAV만
   %(prog)s transmission --source xxxclub # XXXClub만
   %(prog)s transmission --source sukebei # Sukebei만
-  %(prog)s transmission --source torrentgalaxy # TorrentGalaxy만
   %(prog)s transmission --dry-run  # 미리보기
   %(prog)s favorite                # 즐겨찾기(onejav token URL)만 수집
   %(prog)s favorite --dry-run      # 즐겨찾기 미리보기
@@ -465,14 +436,17 @@ Examples:
   %(prog)s pipeline              # stop → filter → label → sync → tidy → classify → refresh → report
   %(prog)s pipeline --dry-run    # 미리보기
   %(prog)s report                # disk 사용량 + Transmission 상태 리포트
-  %(prog)s search "MINAMO" --source sukebei # Sukebei 검색
-  %(prog)s search "Anal" --source xxxclub   # XXXClub 검색
+  %(prog)s prune                 # 멈춘 토렌트 미리보기 (시더 0 또는 1일간 무진행)
+  %(prog)s prune --apply         # 토렌트·부분 파일 삭제, 이력에는 pruned 표시
+  %(prog)s search "tushy"             # Jackett 통합 검색 (모든 인덱서)
+  %(prog)s search "MINAMO" --indexer sukebeinyaasi  # 특정 인덱서만 검색
+  %(prog)s search --from-favorites --dry-run       # 즐겨찾기 일괄 검색 미리보기
         """
     )
     
     parser.add_argument(
         "command",
-        choices=["actor", "classify", "favorite", "filter", "label", "pipeline", "report", "search", "studio", "sync", "tidy", "transmission"],
+        choices=["actor", "classify", "favorite", "filter", "label", "pipeline", "report", "search", "studio", "sync", "tidy", "transmission", "prune"],
         help="실행할 명령"
     )
 
@@ -506,7 +480,14 @@ Examples:
         "--source",
         type=str,
         default=None,
-        help="수집/검색 source 지정. transmission: onejav, xxxclub, sukebei, torrentgalaxy/tgx (미지정 시 전체). search: xxxclub, sukebei, torrentgalaxy/tgx, jackett (기본: xxxclub)"
+        help="transmission 전용 RSS 소스 지정: onejav, xxxclub, sukebei (미지정 시 전체)"
+    )
+
+    parser.add_argument(
+        "--indexer",
+        type=str,
+        default=None,
+        help="Jackett 인덱서 지정 (search 전용, 기본: 설정값 또는 all. 예: xxxclub, sukebeinyaasi)"
     )
 
     parser.add_argument(
@@ -527,13 +508,39 @@ Examples:
         "--category",
         type=str,
         default=None,
-        help="검색 카테고리 (기본: xxxclub은 1080p, sukebei는 2_2, torrentgalaxy/tgx는 42)"
+        help="검색 카테고리 (search 전용, Jackett Torznab 카테고리. 예: 6000 = XXX)"
+    )
+
+    parser.add_argument(
+        "--days",
+        type=float,
+        default=1.0,
+        help="prune: 무진행 판정 관찰 기간(일, 기본: 1)"
+    )
+
+    parser.add_argument(
+        "--min-progress",
+        type=float,
+        default=1.0,
+        help="prune: 관찰 기간 동안 최소 진행량(전체 크기의 %%, 기본: 1.0)"
+    )
+
+    parser.add_argument(
+        "--keep-data",
+        action="store_true",
+        help="prune: 토렌트 삭제 시 부분 다운로드 파일 유지"
+    )
+
+    parser.add_argument(
+        "--apply",
+        action="store_true",
+        help="prune: 실제 삭제 실행 (기본은 미리보기)"
     )
 
     parser.add_argument(
         "--from-favorites",
         action="store_true",
-        help="즐겨찾기 배우/스튜디오 일괄 검색 후 점수순 전송 (search 전용, 기본 source: jackett)"
+        help="즐겨찾기 배우/스튜디오 일괄 검색 후 점수순 전송 (search 전용, Jackett)"
     )
 
     parser.add_argument(
@@ -753,11 +760,23 @@ Examples:
             count = client.label_existing()
             logger.info(f"=== Label Completed ({count} torrents labeled) ===")
 
+    elif args.command == "prune":
+        from .prune import run_prune
+        run_prune(
+            days=args.days,
+            min_progress=args.min_progress,
+            apply=args.apply and not args.dry_run,
+            keep_data=args.keep_data,
+        )
+
     elif args.command == "search":
         query = args.query or args.query_pos
+        if args.source:
+            logger.error("search는 Jackett 단일 엔진입니다. 인덱서 지정은 --indexer를 사용하세요.")
+            sys.exit(2)
         if args.from_favorites:
             run_search_favorites(
-                source=args.source or "jackett",
+                indexer=args.indexer,
                 delay=args.delay,
                 dry_run=args.dry_run,
                 max_downloads=args.max_downloads,
@@ -766,11 +785,10 @@ Examples:
         if not query:
             logger.error("Query is required for search command (e.g. meridian search 'MINAMO' or --query 'MINAMO')")
             sys.exit(1)
-        source = args.source or "xxxclub"
         run_search(
             query=query,
             category=args.category,
-            source=source,
+            indexer=args.indexer,
             auto=args.auto,
             delay=args.delay,
             dry_run=args.dry_run

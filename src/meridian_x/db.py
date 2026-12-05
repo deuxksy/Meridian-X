@@ -33,6 +33,13 @@ class MeridianDB:
                 CREATE INDEX IF NOT EXISTS idx_history_source ON download_history(source);
                 CREATE INDEX IF NOT EXISTS idx_history_downloaded_at ON download_history(downloaded_at);
 
+                CREATE TABLE IF NOT EXISTS torrent_snapshots (
+                    infohash TEXT PRIMARY KEY,
+                    size INTEGER NOT NULL,
+                    downloaded_ever INTEGER NOT NULL,
+                    seen_at TEXT NOT NULL
+                );
+
                 CREATE TABLE IF NOT EXISTS jav_metadata (
                     code TEXT PRIMARY KEY,
                     title TEXT,
@@ -94,6 +101,14 @@ class MeridianDB:
                     PRIMARY KEY (entity_type, name)
                 );
             """)
+            # 구버전 download_history 마이그레이션 (infohash, pruned_at 컬럼 추가)
+            history_cols = {row[1] for row in conn.execute("PRAGMA table_info(download_history)")}
+            if "infohash" not in history_cols:
+                conn.execute("ALTER TABLE download_history ADD COLUMN infohash TEXT")
+            if "pruned_at" not in history_cols:
+                conn.execute("ALTER TABLE download_history ADD COLUMN pruned_at TEXT")
+            conn.execute("CREATE INDEX IF NOT EXISTS idx_history_infohash ON download_history(infohash)")
+
             # 구버전 actresses 테이블 마이그레이션 (name_en, is_favorite 컬럼 추가)
             cols = {row[1] for row in conn.execute("PRAGMA table_info(actresses)")}
             if "name_en" not in cols:
@@ -104,7 +119,7 @@ class MeridianDB:
 
     def get_download_history(self) -> Set[str]:
         with self.get_connection() as conn:
-            rows = conn.execute("SELECT id FROM download_history").fetchall()
+            rows = conn.execute("SELECT id FROM download_history WHERE pruned_at IS NULL").fetchall()
             return {row["id"] for row in rows}
 
     def save_retention_stats(
@@ -139,21 +154,66 @@ class MeridianDB:
     def is_downloaded(self, torrent_id: str) -> bool:
         item = f"onejav:{torrent_id}" if ":" not in torrent_id else torrent_id
         with self.get_connection() as conn:
-            row = conn.execute("SELECT 1 FROM download_history WHERE id = ?", (item,)).fetchone()
+            row = conn.execute(
+                "SELECT 1 FROM download_history WHERE id = ? AND pruned_at IS NULL", (item,)
+            ).fetchone()
             return row is not None
 
-    def add_download_history(self, torrent_ids: Iterable[str]) -> None:
+    def add_download_history(
+        self, torrent_ids: Iterable[str], infohash: str | None = None, reactivate: bool = True
+    ) -> None:
+        """수집 이력 기록. pruned 표시된 항목이 다시 수집되면 표시를 해제한다(reactivate=False면 건드리지 않음)."""
         to_insert = []
         for tid in torrent_ids:
             item = f"onejav:{tid}" if ":" not in tid else tid
             source = item.split(":", 1)[0]
-            to_insert.append((item, source))
+            to_insert.append((item, source, infohash))
 
         with self.get_connection() as conn:
             conn.executemany(
-                "INSERT OR IGNORE INTO download_history (id, source) VALUES (?, ?)",
+                "INSERT OR IGNORE INTO download_history (id, source, infohash) VALUES (?, ?, ?)"
+                if not reactivate else
+                """
+                INSERT INTO download_history (id, source, infohash) VALUES (?, ?, ?)
+                ON CONFLICT(id) DO UPDATE SET
+                    pruned_at = NULL,
+                    infohash = COALESCE(excluded.infohash, download_history.infohash)
+                """,
                 to_insert,
             )
+
+    def mark_pruned_by_infohash(self, infohash: str) -> int:
+        """토렌트와 연결된 이력 행에 pruned 표시. infohash 컬럼 또는 jackett:<infohash> id로 연결한다."""
+        with self.get_connection() as conn:
+            cur = conn.execute(
+                "UPDATE download_history SET pruned_at = CURRENT_TIMESTAMP "
+                "WHERE pruned_at IS NULL AND (infohash = ? OR id = ?)",
+                (infohash, f"jackett:{infohash}"),
+            )
+            return cur.rowcount
+
+    def get_torrent_snapshots(self) -> dict[str, tuple[int, int, str]]:
+        with self.get_connection() as conn:
+            rows = conn.execute(
+                "SELECT infohash, size, downloaded_ever, seen_at FROM torrent_snapshots"
+            ).fetchall()
+            return {
+                row["infohash"]: (int(row["size"]), int(row["downloaded_ever"]), row["seen_at"])
+                for row in rows
+            }
+
+    def upsert_torrent_snapshots(self, rows: Iterable[tuple[str, int, int, str]]) -> None:
+        with self.get_connection() as conn:
+            conn.executemany(
+                "INSERT INTO torrent_snapshots (infohash, size, downloaded_ever, seen_at) VALUES (?, ?, ?, ?) "
+                "ON CONFLICT(infohash) DO UPDATE SET size = excluded.size, "
+                "downloaded_ever = excluded.downloaded_ever, seen_at = excluded.seen_at",
+                list(rows),
+            )
+
+    def delete_torrent_snapshots(self, infohashes: Iterable[str]) -> None:
+        with self.get_connection() as conn:
+            conn.executemany("DELETE FROM torrent_snapshots WHERE infohash = ?", [(h,) for h in infohashes])
 
     def migrate_history_txt(self, history_file: str) -> int:
         path = Path(history_file)
@@ -168,7 +228,7 @@ class MeridianDB:
                         item = "onejav:" + item
                     items.add(item)
         if items:
-            self.add_download_history(items)
+            self.add_download_history(items, reactivate=False)
         try:
             path.rename(path.with_suffix(path.suffix + ".bak"))
         except OSError as e:

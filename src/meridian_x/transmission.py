@@ -49,7 +49,7 @@ class TransmissionClient:
             ) from e
 
     def add_torrent(self, metainfo: bytes, download_dir: str = None,
-                    labels: list = None, filters: dict = None) -> bool:
+                    labels: list = None, filters: dict = None) -> str | None:
         """토렌트 메타데이터(bytes)를 Transmission에 추가.
 
         paused로 추가 후 labels + seed ratio + 파일 필터링 적용 → 시작.
@@ -70,10 +70,10 @@ class TransmissionClient:
 
         self._apply_torrent_config(torrent.id, torrent.name, labels, filters)
         self._client.start_torrent(torrent.id)
-        return True
+        return torrent.info_hash
 
     def add_magnet(self, magnet_url: str, download_dir: str = None,
-                   labels: list = None, filters: dict = None) -> bool:
+                   labels: list = None, filters: dict = None) -> str | None:
         """magnet URI를 Transmission에 추가 (filename 방식).
 
         add_torrent과 동일한 흐름. 단 transmission-rpc는 magnet에서
@@ -91,7 +91,15 @@ class TransmissionClient:
 
         self._apply_torrent_config(torrent.id, torrent.name, labels, filters)
         self._client.start_torrent(torrent.id)
-        return True
+        return torrent.info_hash
+
+    def list_torrents(self) -> list:
+        """Transmission 전체 토렌트 목록 반환."""
+        return self._client.get_torrents()
+
+    def remove_torrent(self, torrent_id: str, delete_data: bool = False) -> None:
+        """토렌트 삭제. delete_data=True면 다운로드된 파일도 함께 삭제한다."""
+        self._client.remove_torrent(torrent_id, delete_data=delete_data)
 
     def _apply_torrent_config(self, torrent_id: int, torrent_name: str,
                               labels: list, filters: dict) -> None:
